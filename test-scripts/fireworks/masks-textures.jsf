@@ -1,0 +1,120 @@
+// masks-textures.jsf - Fireworks CS6: mask and texture test files. Run with Commands > Run Script (or from
+// make-test-files.jsf). Writes to the chosen folder:
+//   mask-show-fill   a vector mask (ellipse with a blue 8 px stroke) as a plain outline and with Show fill and stroke
+//   bitmap-mask      a black-to-white gradient used as a bitmap mask over a rectangle and over a bitmap
+//   texture-fill     fill textures: 10 textures x colours and amounts, every texture at 50%, then specials (odd
+//                    offset, ellipse, gradient, pattern, text, feathered edge, opacity, stroke texture) and the
+//                    "Transparent" texture option. Fireworks' own textures are drawn into this file; they are
+//                    Adobe's artwork, so keep the file to testing.
+if (typeof AG == "undefined" || !AG.ready) fw.runScript(fw.currentScriptDir + "/helpers.jsf");
+(function (A) {
+  A.tryIt("mask-show-fill", function () {
+    var d = A.newDoc(440, 240);
+    function pair(x, name, show) {
+      var img = A.rect(d, x, 20, x + 200, 220, "#cc3300", "masked");
+      A.oval(d, {left: x + 20, top: 40, right: x + 180, bottom: 200});
+      A.fill(d, "#ffffff");
+      A.tryIt("  " + name + " stroke", function () { return A.stroke(d, "bc_Basic", "bn_Hard Line", "#0033cc", {diameter: 8}); });
+      fw.selection = [fw.selection[0], img];
+      d.group("mask to path");
+      fw.selection[0].name = name;
+      if (show) A.tryIt("  show fill and stroke", function () { fw.selection[0].mask.showAttrs = true; return fw.selection[0].mask.showAttrs; });
+    }
+    pair(10, "mask-path-outline", false);
+    pair(230, "mask-show-fill-stroke", true);
+    A.save(d, "mask-show-fill");
+  });
+
+  A.tryIt("bitmap-mask", function () {
+    var d = A.newDoc(460, 240);
+    function gradRect(l, t, r, b, n) { A.rect(d, l, t, r, b, "#000000", n); A.gradient(d, [["#000000", 0], ["#ffffff", 1]]); return fw.selection[0]; }
+    var a = A.rect(d, 20, 20, 220, 220, "#cc3300", "masked-rect");
+    var ma = gradRect(20, 20, 220, 220, "mask-gradient-a");
+    fw.selection = [ma, a]; d.group("mask to image"); fw.selection[0].name = "bitmap-mask-over-rect";
+    // The bitmap: four coloured squares flattened into one image. (The first version imported a photo.)
+    var b1 = A.rect(d, 240, 20, 340, 120, "#3366cc", "b1"), b2 = A.rect(d, 340, 20, 440, 120, "#ffcc00", "b2");
+    var b3 = A.rect(d, 240, 120, 340, 220, "#33aa66", "b3"), b4 = A.rect(d, 340, 120, 440, 220, "#cc3366", "b4");
+    fw.selection = [b1, b2, b3, b4]; d.flattenSelection(); var bmp = fw.selection[0]; bmp.name = "bitmap";
+    var mb = gradRect(240, 20, 440, 220, "mask-gradient-b");
+    fw.selection = [mb]; d.arrange("front");   // the mask must be the top object
+    fw.selection = [mb, bmp]; d.group("mask to image"); fw.selection[0].name = "bitmap-mask-over-bitmap";
+    var g = fw.selection[0], info = "";
+    try { info = "mode " + g.mask.mode + ", linked " + g.mask.linked; } catch (e) { info = "" + e; }
+    A.save(d, "bitmap-mask");
+    return info;
+  });
+
+  A.tryIt("texture-fill", function () {
+    var d = A.newDoc(1000, 1080), bad = 0;
+    function texRect(l, t, w, h, colour, tex, amt, name) {
+      d.addNewRectangle({left: l, top: t, right: l + w, bottom: t + h}, 0); A.fill(d, colour); A.noStroke(d);
+      var e = fw.selection[0];
+      if (amt > 0) { var f = e.pathAttributes.fill; f.textureBlend = amt; d.setFill(f); e.pathAttributes.fillTexture = {name: tex}; }
+      e.name = name;
+      var pa = e.pathAttributes;
+      if (amt > 0 && (pa.fillTexture.name != tex || pa.fill.textureBlend != amt)) { bad++; A.L("  " + name + " FAILED: got " + pa.fillTexture.name + " " + pa.fill.textureBlend); }
+      return e;
+    }
+    // A. 10 textures x (4 colours at 50% + blue at 0/10/25/75/100%)
+    var tex = ["Grain", "Burlap", "Oilslick", "Parchment", "Checker 01", "Line-Horiz 1", "Dots-Small", "Wood", "Paper 01", "Heart 01"];
+    var cols = [["#3366cc", 50], ["#808080", 50], ["#000000", 50], ["#ffffff", 50], ["#3366cc", 0], ["#3366cc", 10], ["#3366cc", 25], ["#3366cc", 75], ["#3366cc", 100]];
+    for (var r = 0; r < tex.length; r++) for (var c = 0; c < cols.length; c++)
+      texRect(20 + c * 72, 20 + r * 72, 64, 64, cols[c][0], tex[r], cols[c][1], "texA-" + tex[r].replace(/ /g, "_") + "-" + cols[c][0].substring(1) + "-" + cols[c][1]);
+    // B. every texture at 50% on blue, in Fireworks' own order
+    A.tryIt("  all textures", function () {
+      var ts = d.textures;
+      for (var i = 0; i < ts.length; i++) texRect(20 + (i % 15) * 46, 760 + Math.floor(i / 15) * 46, 40, 40, "#3366cc", ts[i].name, 50, "texB-" + i + "-" + ts[i].name.replace(/ /g, "_"));
+      return ts.length;
+    });
+    // C. specials in the right-hand column
+    A.tryIt("  offset", function () { texRect(683, 27, 101, 77, "#808080", "Checker 01", 60, "texC-offset-checker-60"); });
+    A.tryIt("  ellipse", function () {
+      var e = A.oval(d, {left: 800, top: 20, right: 980, bottom: 110}); A.fill(d, "#cc3300");
+      var f = e.pathAttributes.fill; f.textureBlend = 50; d.setFill(f); e.pathAttributes.fillTexture = {name: "Burlap"}; e.name = "texC-ellipse-burlap-50";
+    });
+    A.tryIt("  gradient", function () {
+      var e = texRect(680, 130, 300, 90, "#000000", "Grain", 0, "texC-gradient-grain-50");
+      var f = e.pathAttributes.fill; f.category = "fc_Linear"; f.name = "fn_Normal"; f.gradient = A.linear([["#3366cc", 0], ["#ffcc00", 1]]);
+      f.textureBlend = 50; d.setFill(f); e.pathAttributes.fillTexture = {name: "Grain"};
+      return e.pathAttributes.fill.category + " " + e.pathAttributes.fill.textureBlend;
+    });
+    // Fireworks scripting can't choose a pattern fill; the cell is made with the texture, and the pattern is a hand step.
+    var pat = texRect(680, 240, 300, 90, "#000000", "Grain", 60, "texC-pattern-wood-grain-60");
+    A.tryIt("  pattern", function () {
+      var f = pat.pathAttributes.fill; f.category = "fc_Pattern"; f.name = "Wood"; f.pattern = null; f.textureBlend = 60;
+      try { d.setFill(f); } catch (x) { f.pattern = {name: "Wood"}; d.setFillNColor(f, "#000000"); }
+      pat.pathAttributes.fillTexture = {name: "Grain"};
+      if (pat.pathAttributes.fill.category != "fc_Pattern") throw "fill is " + pat.pathAttributes.fill.category;
+      return pat.pathAttributes.fill.name;
+    }) || A.hand("texture-fill", "select texC-pattern-wood-grain-60, set Fill to Pattern > Berber, texture Grain 60%, save");
+    A.tryIt("  text", function () {
+      var e = A.text(d, 680, 350, 310, 70, "Texture", "texC-text-burlap-70", {size: "60pt", fillColor: "#3366cc"});
+      var f = e.pathAttributes.fill; f.textureBlend = 70; d.setFill(f); e.pathAttributes.fillTexture = {name: "Burlap"};
+      return e.pathAttributes.fillTexture.name + " " + e.pathAttributes.fill.textureBlend;
+    });
+    A.tryIt("  feather", function () {
+      texRect(680, 450, 140, 90, "#3366cc", "Checker 01", 50, "texC-feather10-checker-50");
+      try { d.setFillEdgeMode("feather", 10); } catch (x) { d.setFillEdgeMode("feathered", 10); }
+      return fw.selection[0].pathAttributes.fill.edgeType + " " + fw.selection[0].pathAttributes.fill.feather;
+    });
+    A.tryIt("  opacity", function () { texRect(840, 450, 140, 90, "#3366cc", "Checker 01", 50, "texC-opacity50-checker-50").opacity = 50; });
+    A.tryIt("  stroke texture", function () {
+      var e = texRect(680, 560, 300, 90, "#ffffff", "Grain", 0, "texC-stroke16-burlap");
+      A.stroke(d, "bc_Basic", "bn_Hard Line", "#3366cc", {diameter: 16, softness: 0, textureBlend: 60}, "center");
+      e.pathAttributes.brushTexture = {name: "Burlap"};
+      return e.pathAttributes.brushTexture.name + ", brush texture " + e.pathAttributes.brush.textureBlend;
+    });
+    // D. the Properties panel's "Transparent" texture option is fill.stampingMode "blend" ("blend opaque" when off)
+    var spec = [["#3366cc", "Checker 01", 50], ["#808080", "Burlap", 50], ["#000000", "Grain", 80]];
+    for (var i = 0; i < 3; i++) A.tryIt("  transparent " + spec[i][1], function () {
+      d.addNewRectangle({left: 680 + i * 100, top: 670, right: 770 + i * 100, bottom: 750}, 0); A.fill(d, spec[i][0]); A.noStroke(d);
+      var e = fw.selection[0];
+      e.name = "texD-transparent-" + spec[i][1].replace(/ /g, "_") + "-" + spec[i][0].substring(1) + "-" + spec[i][2];
+      var f = e.pathAttributes.fill; f.textureBlend = spec[i][2]; f.stampingMode = "blend"; d.setFill(f); e.pathAttributes.fillTexture = {name: spec[i][1]};
+      return e.pathAttributes.fill.stampingMode;
+    });
+    A.save(d, "texture-fill");
+    return bad + " cells read back wrong";
+  });
+})(AG);
+AG.finish("masks-textures");

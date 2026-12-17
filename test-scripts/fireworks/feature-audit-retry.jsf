@@ -1,0 +1,110 @@
+// Second pass of feature-audit.jsf: only the steps that failed in CS6. Writes to the chosen folder: text-antialias-modes, textpath-modes, nine-slice and masks .png, and shows a log.
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save the test files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+function firstWorking(label, fns) { for (var i = 0; i < fns.length; i++) { try { fns[i](); L(label + ": variant " + (i + 1) + " ok"); return true; } catch (e) { L(label + ": variant " + (i + 1) + " failed " + e); } } return false; }
+function newDoc(w, h) { fw.createDocument(); var d = fw.getDocumentDOM(); d.setDocumentCanvasSize({left: 0, top: 0, right: w, bottom: h}); d.setDocumentCanvasColor("#ffffff"); return d; }
+function save(d, name) { tryIt("save " + name, function () { fw.saveDocument(d, OUT + name); }); }
+function text(d, x, y, w, h, s, size, auto) {
+  d.addNewText({left: x, top: y, right: x + w, bottom: y + h}, auto);
+  d.setTextRuns({initialAttrs: {face: "Arial", size: size, fillColor: "#003399", alignment: "left"}, textRuns: [{changedAttrs: {}, characters: s}]});
+  return fw.selection[0];
+}
+function pencil(d) { // a Pencil brush object taken from a temporary rectangle
+  d.addNewRectangle({left: 0, top: 0, right: 5, bottom: 5}, 0);
+  var b = null;
+  try { d.setBrushNColor({category: "bc_Pencil", name: "bc_Pencil", diameter: 2}, "#cc0000"); } catch (e) {}
+  b = fw.selection[0].pathAttributes.brush;
+  d.deleteSelection(false);
+  return b;
+}
+
+// 1. Text anti-alias modes and a stroke on text ------------------------------------------------------
+(function () {
+  var d = newDoc(640, 300);
+  var modes = ["none", "crisp", "strong", "smooth", "system"];
+  for (var i = 0; i < modes.length; i++) {
+    var t = text(d, 10, 10 + i * 40, 400, 30, "Anti-alias " + modes[i], "20pt", true);
+    t.name = "text-aa-" + modes[i];
+    firstWorking("aa " + modes[i], [
+      function () { fw.selection[0].antiAliasMode = modes[i]; if (fw.selection[0].antiAliasMode != modes[i]) throw "stayed " + fw.selection[0].antiAliasMode; },
+      function () { d.setTextAntiAliasing(modes[i]); },
+      function () { d.setAntiAliasMode(modes[i]); }]);
+  }
+  var t2 = text(d, 420, 10, 210, 60, "Stroked", "36pt", true);
+  t2.name = "text-stroke-pencil-2px";
+  var b = null;
+  tryIt("get pencil brush", function () { b = pencil(d); return b ? b.category : "null"; });
+  fw.selection = [t2];
+  firstWorking("text stroke", [
+    function () { d.setBrush(b); d.setBrushColor("#cc0000"); },
+    function () { d.setBrushNColor(b, "#cc0000"); },
+    function () { var pa = fw.selection[0].pathAttributes; pa.brush = b; pa.brushColor = "#cc0000"; fw.selection[0].pathAttributes = pa; }]);
+  save(d, "text-antialias-modes.png");
+})();
+
+// 2. Text on a path -----------------------------------------------------------------------------------
+(function () {
+  var d = newDoc(640, 520);
+  var modes = ["rotate", "vertical", "skew vertical", "skew horizontal"];
+  for (var i = 0; i < modes.length; i++) {
+    var y = 20 + i * 125;
+    tryIt("text on path " + modes[i], function () {
+      d.addNewOval({left: 40, top: y, right: 600, bottom: y + 110});
+      var path = fw.selection[0];
+      var t = text(d, 50, y + 40, 400, 20, "Text on a path, mode " + modes[i], "16pt", true);
+      fw.selection = [t, path];
+      d.attachTextToPath();
+      fw.selection[0].name = "textpath-" + modes[i].replace(" ", "-");
+      try { d.setTextOnPathMode(modes[i]); } catch (e) { L("  setTextOnPathMode " + modes[i] + ": " + e); }
+      if (i == 3) { try { d.setTextOnPathOffset(40); L("  offset 40 on last"); } catch (e) { L("  offset: " + e); } }
+    });
+  }
+  save(d, "textpath-modes.png");
+})();
+
+// 3. 9-slice symbol ----------------------------------------------------------------------------------
+(function () {
+  var d = newDoc(640, 260);
+  d.addNewRectangle({left: 20, top: 20, right: 120, bottom: 80}, 0.4);
+  d.setFillColor("#3366cc");
+  var ok = firstWorking("convert to symbol", [
+    function () { d.convertToSymbol("graphic", "nine-slice-button", true); },
+    function () { d.convertToSymbol("graphic", "nine-slice-button"); },
+    function () { d.convertToSymbol("graphic"); }]);
+  if (ok) {
+    fw.selection[0].name = "instance-original";
+    tryIt("enable 9-slice", function () {
+      var names = [];
+      try { d.enableSymbolScale9 = true; } catch (e) {}
+      try { fw.selection[0].enableScale9 = true; names.push("instance.enableScale9"); } catch (e) {}
+      try { d.setScale9Enabled(true); names.push("setScale9Enabled"); } catch (e) {}
+      return names.join(",") || "no API found; open the symbol, tick 'Enable 9-slice scaling guides' by hand, then rerun the scale step";
+    });
+    tryIt("duplicate and scale", function () {
+      d.clipCopy(); d.clipPaste();
+      d.moveSelectionTo({x: 20, y: 120}, false, false);
+      d.scaleSelection(5, 1.5, "autoTrimImages transformAttributes");
+      fw.selection[0].name = "instance-scaled-5x1.5";
+    });
+  }
+  save(d, "nine-slice.png");
+})();
+
+// 4. Masks -------------------------------------------------------------------------------------------
+(function () {
+  var d = newDoc(640, 240);
+  function pair(x, maskColor) {
+    d.addNewRectangle({left: x, top: 20, right: x + 200, bottom: 220}, 0); d.setFillColor("#cc3300");
+    var img = fw.selection[0]; img.name = "masked";
+    d.addNewOval({left: x + 20, top: 40, right: x + 180, bottom: 200}); d.setFillColor(maskColor);
+    var m = fw.selection[0];
+    fw.selection = [m, img];
+  }
+  tryIt("mask to path", function () { pair(10, "#ffffff"); d.group("mask to path"); fw.selection[0].name = "mask-path-outline"; });
+  tryIt("mask to image", function () { pair(220, "#808080"); d.group("mask to image"); fw.selection[0].name = "mask-grayscale"; });
+  save(d, "masks.png");
+})();
+
+if (typeof AG != "undefined" && AG.runner) AG.L("== feature-audit-retry\n" + log.join("\n")); else alert(log.join("\n"));

@@ -1,0 +1,32 @@
+// Second blend test: tries other spellings for the six modes CS6 rejected, saves to the chosen folder: blend-extra.png
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save the test files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+fw.createDocument();
+var dom = fw.getDocumentDOM();
+var groups = [
+  ["colorburn", "color_burn", "Color Burn", "burn"],
+  ["inversecolorburn", "inverse_color_burn", "Inverse Color Burn", "inverseburn"],
+  ["colordodge", "color_dodge", "Color Dodge", "dodge"],
+  ["inversecolordodge", "inverse_color_dodge", "Inverse Color Dodge", "inversedodge"],
+  ["softlight", "soft_light", "Soft Light"],
+  ["hardlight", "hard_light", "Hard Light"]];
+dom.setDocumentCanvasSize({left: 0, top: 0, right: 420, bottom: 30 * groups.length + 10});
+dom.setDocumentCanvasColor("#ffffff");
+function rect(l, t, r, b, c, n) { dom.addNewRectangle({left: l, top: t, right: r, bottom: b}, 0); dom.setFillColor(c); fw.selection[0].name = n; }
+for (var i = 0; i < groups.length; i++) {
+  var y = 5 + i * 30;
+  rect(120, y, 170, y + 26, "#000000", "backdrop-black");
+  rect(170, y, 220, y + 26, "#808080", "backdrop-grey");
+  rect(220, y, 270, y + 26, "#ffffff", "backdrop-white");
+  rect(270, y, 320, y + 26, "#3366cc", "backdrop-blue");
+  rect(320, y, 370, y + 26, "#ffcc00", "backdrop-yellow");
+  rect(130, y + 6, 360, y + 20, "#c04020", "blend-?");
+  var ok = null;
+  for (var j = 0; j < groups[i].length && !ok; j++) {
+    try { dom.setBlendMode(groups[i][j]); ok = groups[i][j]; } catch (e) {}
+  }
+  fw.selection[0].name = "blend-" + (ok || "FAILED-" + groups[i][0]);
+  log.push(groups[i][0] + " -> " + (ok || "none worked"));
+}
+try { fw.saveDocument(dom, OUT + "blend-extra.png"); log.push("saved blend-extra"); } catch (e) { log.push("save: " + e); }
+if (typeof AG != "undefined" && AG.runner) AG.L("== blend-extra\n" + log.join("\n")); else alert(log.join("\n"));

@@ -1,0 +1,178 @@
+// Afterglow: Fireworks PNG converter, command-line tool plus a Swing window, packaged as a .app (macOS) or .exe (Windows).
+//
+//   gradle run              open the window from source
+//   gradle installDist      build/install/afterglow/bin/afterglow[.bat] (window; add arguments for the command line)
+//   gradle packageMac       build/package/Afterglow.app        (run on a Mac)
+//   gradle packageMacDmg    build/package/Afterglow-<v>.dmg    (run on a Mac)
+//   gradle packageWindows   build/package/Afterglow/Afterglow.exe  (run on Windows)
+//   gradle packageWindowsInstaller   .exe installer; needs the WiX toolset on PATH  (run on Windows)
+//
+// jpackage cannot cross-build: each package must be made on its own OS, with JDK 17 or newer.
+// The app bundles its own Java runtime, so users do not need Java installed.
+
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = 'afterglow'
+version = '1.0.0'
+
+ext.appName = 'Afterglow'
+
+repositories { mavenCentral() }
+
+dependencies {
+    implementation 'com.github.weisj:jsvg:2.2.0'                 // SVG preview and SVG -> PDF rendering
+    implementation 'org.apache.pdfbox:pdfbox:3.0.8'              // PDF / Illustrator export
+    implementation 'de.rototor.pdfbox:graphics2d:3.0.5'          // Graphics2D onto PDFBox
+    implementation 'io.airlift:aircompressor:0.27'               // zstd, to add slices to Affinity .af files
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// gradle test: scores every sample in test-files/fireworks/generated against test-files/scores/<os>.tsv
+// (fails if any score gets worse; improved scores are saved). -Pfw.scores.reset=true rewrites the record.
+test {
+    useJUnitPlatform()
+    workingDir = projectDir
+    systemProperty 'java.awt.headless', 'true'
+    systemProperty 'fw.projectDir', projectDir.absolutePath
+    if (project.hasProperty('fw.scores.reset')) systemProperty 'fw.scores.reset', project.property('fw.scores.reset')
+    // files scored at once (default: one per processor); -Pfw.score.threads=1 scores them one by one
+    if (project.hasProperty('fw.score.threads')) systemProperty 'fw.score.threads', project.property('fw.score.threads')
+    maxHeapSize = '4g'
+    testLogging { showStandardStreams = true; exceptionFormat = 'full' }
+    outputs.upToDateWhen { false }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+application {
+    mainClass = 'net.obive.afterglow.Main'   // no arguments: the window; with arguments: the command line
+    applicationName = 'afterglow'
+}
+
+// A Java app started outside an .app bundle shows as "java" in the macOS Dock. -Xdock:name fixes that for
+// `gradle run` and the installDist start script (only on macOS: other JVMs reject the option).
+def onMac = org.gradle.internal.os.OperatingSystem.current().isMacOsX()
+tasks.named('run') {
+    if (onMac) jvmArgs "-Xdock:name=${appName}"
+}
+tasks.named('startScripts') {
+    def name = appName   // read now: the configuration cache does not allow the project at execution time
+    doLast {
+        def f = unixScript
+        f.text = f.text.replaceFirst('(?m)^DEFAULT_JVM_OPTS=""$',
+                'DEFAULT_JVM_OPTS=""\ncase "\\$( uname )" in Darwin*) DEFAULT_JVM_OPTS="-Xdock:name=' + name + '" ;; esac')
+    }
+}
+
+jar {
+    archiveFileName = 'afterglow.jar'
+    manifest {
+        attributes('Main-Class': 'net.obive.afterglow.Main')
+    }
+}
+
+// Everything jpackage needs in one folder: the app jar plus its libraries.
+ext.jpInput = layout.buildDirectory.dir('jpackage-input')
+tasks.register('jpackageInput', Sync) {
+    from(jar)
+    from(configurations.runtimeClasspath)
+    into jpInput
+}
+
+def jpackageExe() {
+    def exe = org.gradle.internal.os.OperatingSystem.current().isWindows() ? 'jpackage.exe' : 'jpackage'
+    def f = new File(System.getProperty('java.home'), "bin/${exe}")
+    if (!f.exists()) throw new GradleException("jpackage not found in ${System.getProperty('java.home')}. Run Gradle with a full JDK 17 or newer.")
+    return f.absolutePath
+}
+
+def registerPackage(String name, String type, String os, List<String> extra) {
+    tasks.register(name, Exec) {
+        group = 'distribution'
+        description = "Builds the ${type} package with jpackage (${os} only)"
+        dependsOn 'jpackageInput', 'appIcons'
+        def dest = layout.buildDirectory.dir('package').get().asFile
+        onlyIf {
+            def cur = org.gradle.internal.os.OperatingSystem.current()
+            def ok = (os == 'macOS' && cur.isMacOsX()) || (os == 'Windows' && cur.isWindows()) || (os == 'Linux' && cur.isLinux())
+            if (!ok) logger.warn("${name}: jpackage can only build ${os} packages on ${os}; skipped.")
+            ok
+        }
+        def image = new File(dest, appName + (os == 'macOS' && type == 'app-image' ? '.app' : ''))
+        doFirst {
+            // jpackage refuses to overwrite an existing image.
+            image.deleteDir()
+            dest.mkdirs()
+        }
+        def jars = jpInput.get().asFile
+        def args = [jpackageExe(),
+                    '--type', type,
+                    '--name', appName,
+                    '--app-version', project.version.toString(),
+                    '--vendor', 'Afterglow',
+                    '--description', 'Converts Macromedia/Adobe Fireworks PNG files to SVG, PDF and Illustrator',
+                    '--input', jars.absolutePath,
+                    '--main-jar', 'afterglow.jar',
+                    '--main-class', 'net.obive.afterglow.ui.App',
+                    '--java-options', '-Xmx2g',
+                    // Bundled runtime: only the modules the app uses (from jdeps), which keeps it ~50 MB.
+                    '--add-modules', 'java.base,java.desktop,java.logging,java.xml,java.datatransfer',
+                    '--dest', dest.absolutePath]
+        args.addAll(extra)
+        commandLine args
+    }
+}
+
+def pk = file('src/packaging')
+// The app icon for every package, made from src/main/resources/net/obive/afterglow/icon.png (buildSrc/.../GenerateAppIcons.java).
+def icons = layout.buildDirectory.dir('app-icons').get().asFile
+tasks.register('appIcons', net.obive.afterglow.build.GenerateAppIcons) {
+    group = 'distribution'
+    description = 'Makes icon.icns, icon.ico and icon.png for the packages from the app icon'
+    source = file('src/main/resources/net/obive/afterglow/icon.png')
+    outputDir = icons
+}
+registerPackage('packageMac', 'app-image', 'macOS',
+        ['--icon', "${icons}/icon.icns", '--mac-package-identifier', 'app.afterglow',
+         // Lists the app under Open With for PNGs (and accepts PNGs dropped on its Dock icon); never becomes the default.
+         '--file-associations', "${pk}/fireworks-png.properties"])
+registerPackage('packageMacDmg', 'dmg', 'macOS',
+        ['--icon', "${icons}/icon.icns", '--mac-package-identifier', 'app.afterglow',
+         // Lists the app under Open With for PNGs (and accepts PNGs dropped on its Dock icon); never becomes the default.
+         '--file-associations', "${pk}/fireworks-png.properties"])
+registerPackage('packageWindows', 'app-image', 'Windows',
+        ['--icon', "${icons}/icon.ico"])
+registerPackage('packageWindowsInstaller', 'exe', 'Windows',
+        ['--icon', "${icons}/icon.ico", '--win-menu', '--win-shortcut', '--win-dir-chooser',
+         '--win-upgrade-uuid', '4f0c9a52-8e7d-4f7b-9a3e-2b1c6d5e8f10'])
+registerPackage('packageLinux', 'app-image', 'Linux',
+        ['--icon', "${icons}/icon.png"])
+
+tasks.register('packageApp') {
+    group = 'distribution'
+    description = 'Builds the double-clickable app for the current OS (.app on macOS, .exe folder on Windows)'
+    def cur = org.gradle.internal.os.OperatingSystem.current()
+    dependsOn(cur.isMacOsX() ? 'packageMac' : cur.isWindows() ? 'packageWindows' : 'packageLinux')
+}
+
+// The feature list (docs/features.tsv) is shown by the app's Features button. Its format columns and
+// "What it means" notes are edited in the file itself; the rest is kept in step with the tables in
+// docs/FEATURES.md (buildSrc/.../GenerateFeaturesTsv.java).
+tasks.register('featuresTsv', net.obive.afterglow.build.GenerateFeaturesTsv) {
+    group = 'documentation'
+    description = 'Updates docs/features.tsv from the tables in docs/FEATURES.md'
+    features = file('docs/FEATURES.md')
+    output = file('docs/features.tsv')
+}
+
+processResources {
+    dependsOn 'featuresTsv'
+    from('docs/features.tsv') { into 'net/obive/afterglow/ui' }
+}

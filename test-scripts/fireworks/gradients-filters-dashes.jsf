@@ -1,0 +1,89 @@
+// Third pass: gradients, filters and dashed strokes that the converter can't check yet.
+// Writes to the chosen folder: gradient-handles, live-filters and dash-presets .png, and shows a log. Run in Fireworks CS6 (Commands > Run Script).
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save the test files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+function newDoc(w, h) { fw.createDocument(); var d = fw.getDocumentDOM(); d.setDocumentCanvasSize({left: 0, top: 0, right: w, bottom: h}); d.setDocumentCanvasColor("#ffffff"); return d; }
+function save(d, name) { tryIt("save " + name, function () { fw.saveDocument(d, OUT + name); }); }
+function rect(d, l, t, r, b, color, name) { d.addNewRectangle({left: l, top: t, right: r, bottom: b}, 0); d.setFillColor(color); fw.selection[0].name = name; return fw.selection[0]; }
+
+// 1. Gradients: each kind twice, with default handles and with handles moved (row 2) -----------------
+(function () {
+  var kinds = ["fc_Conical", "fc_Pinch", "fc_Ripple", "fc_ContourGrad", "fc_Waves", "fc_Satin", "fc_Folds"];
+  var d = newDoc(kinds.length * 130 + 10, 2 * 130 + 10);
+  for (var row = 0; row < 2; row++) for (var i = 0; i < kinds.length; i++) {
+    var x = 10 + i * 130, y = 10 + row * 130;
+    rect(d, x, y, x + 120, y + 120, "#ff0000", "grad-" + kinds[i] + "-" + row);
+    tryIt("gradient " + kinds[i] + " row " + row, function () {
+      var f = fw.selection[0].pathAttributes.fill;
+      f.category = kinds[i];
+      f.gradient = {nodes: [{color: "#ff0000", isOpacityNode: false, position: 0}, {color: "#ffff00", isOpacityNode: false, position: 0.5},
+                            {color: "#0000ff", isOpacityNode: false, position: 1}],
+                    opacityNodes: [{color: "#000000", isOpacityNode: true, position: 0}, {color: "#000000", isOpacityNode: true, position: 1}]};
+      d.setFill(f);
+      if (row == 1) {
+        // move the start handle off-centre and turn the end handle, so the geometry can be measured
+        d.moveFillVectorHandleBy({x: -20, y: 15}, "start", false, false);
+        d.moveFillVectorHandleBy({x: 10, y: 25}, "end1", false, false);
+      }
+      return fw.selection[0].pathAttributes.fill.category;
+    });
+  }
+  save(d, "gradient-handles.png");
+})();
+
+// 2. Live Filters on a small picture (gradient square, black ring, text) -----------------------------
+(function () {
+  var effects = [
+    ["sharpen", {EffectMoaID: "{c20952b1-fc76-11d0-8be700a024cdc039}"}],
+    ["sharpen-more", {EffectMoaID: "{1f2f2591-9db7-11d1-8cad00a024cdc039}"}],
+    ["unsharp-r2-a100", {EffectMoaID: "{f1cfce44-718e-11d1-8c8200a024cdc039}", unsharp_mask_radius: 2, unsharp_mask_amount: 100, unsharp_mask_threshold: 0}],
+    ["find-edges", {EffectMoaID: "{fc7093f1-f95c-11d0-8be200a024cdc039}"}],
+    ["motion-blur-a30-d12", {EffectMoaID: "{538016b6-ffd6-418f-a10c590e6ee841ae}", motion_blur_angle: 30, motion_blur_distance: 12}],
+    ["motion-blur-a0-d12", {EffectMoaID: "{538016b6-ffd6-418f-a10c590e6ee841ae}", motion_blur_angle: 0, motion_blur_distance: 12}],
+    ["radial-blur-30", {EffectMoaID: "{d1c33142-2ad8-4215-a39fc5d934c8fc0c}", radial_blur_amount: 30, radial_blur_quality: 20}],
+    ["zoom-blur-30", {EffectMoaID: "{94dbd663-9b2e-44bf-8064ab6efdd2d327}", zoom_blur_amount: 30, zoom_blur_quality: 20}],
+    ["add-noise-30", {EffectMoaID: "{e4c0f4bc-c0a3-4cb3-b3513822027e4d9f}", add_noise_amount: 30, add_noise_use_color: false}],
+    ["auto-levels", {EffectMoaID: "{d04ef8c1-71b4-11d1-8c8200a024cdc039}"}]
+  ];
+  var d = newDoc(5 * 130 + 10, 2 * 130 + 10);
+  for (var i = 0; i < effects.length; i++) {
+    var x = 15 + (i % 5) * 130, y = 15 + Math.floor(i / 5) * 130;
+    var sq = rect(d, x, y, x + 110, y + 110, "#3366cc", "square");
+    var f = sq.pathAttributes.fill; f.category = "fc_Linear";
+    f.gradient = {nodes: [{color: "#ffcc00", isOpacityNode: false, position: 0}, {color: "#3366cc", isOpacityNode: false, position: 1}],
+                  opacityNodes: [{color: "#000000", isOpacityNode: true, position: 0}, {color: "#000000", isOpacityNode: true, position: 1}]};
+    try { d.setFill(f); } catch (e) {}
+    d.addNewOval({left: x + 25, top: y + 25, right: x + 85, bottom: y + 85}); d.setFillColor("#000000");
+    d.addNewOval({left: x + 40, top: y + 40, right: x + 70, bottom: y + 70}); d.setFillColor("#ffffff");
+    fw.selection = [d.layers[d.currentLayerNum].frames[0].elements[0], d.layers[d.currentLayerNum].frames[0].elements[1], d.layers[d.currentLayerNum].frames[0].elements[2]];
+    var label = effects[i][0], eff = effects[i][1];
+    tryIt("group " + label, function () { d.group("normal"); fw.selection[0].name = "fx-" + label; });
+    tryIt("effect " + label, function () {
+      eff.EffectIsVisible = true; eff.category = "UNUSED"; eff.name = label;
+      d.applyEffects({category: "UNUSED", effects: [eff], name: "UNUSED"});
+    });
+  }
+  save(d, "live-filters.png");
+})();
+
+// 3. Dashed and dotted strokes --------------------------------------------------------------------------
+(function () {
+  var brushes = [["bc_Dashed", "bn_Dashed_Basic"], ["bc_Dashed", "bn_Dashed_Hard"], ["bc_Dashed", "bn_Dashed_Heavy"],
+                 ["bc_Dashed", "bn_Dashed_Double"], ["bc_Dashed", "bn_Dashed_Triple"], ["bc_Dashed", "bn_Dotted"]];
+  var d = newDoc(420, brushes.length * 30 + 10);
+  for (var i = 0; i < brushes.length; i++) {
+    var y = 20 + i * 30;
+    d.addNewLine({x: 20, y: y}, {x: 400, y: y});
+    fw.selection[0].name = "stroke-" + brushes[i][1];
+    tryIt("stroke " + brushes[i][1], function () {
+      d.setBrushNColor({category: brushes[i][0], name: brushes[i][1]}, "#204080");
+      var b = fw.selection[0].pathAttributes.brush;
+      return b ? b.category + " / " + b.name + " / diameter " + b.diameter : "no brush";
+    });
+  }
+  save(d, "dash-presets.png");
+})();
+
+if (typeof AG != "undefined" && AG.runner) AG.L("== gradients-filters-dashes\n" + log.join("\n")); else alert(log.join("\n"));

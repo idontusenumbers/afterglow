@@ -1,0 +1,136 @@
+// Features the converter so far only learned from real-world files.
+// Writes to the chosen folder: adjust-filters.png, bitmap-offset.png, contour-dotted.png and adjust-filters-offsets-contours-log.txt.
+// Asks for a photo-like PNG (any, about 200 x 150). Run in Fireworks CS6: Commands > Run Script.
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save the test files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var PHOTO = fw.browseForFileURL("open", "A photo-like PNG for the mask test", false); if (!PHOTO) throw "No photo chosen";
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+function newDoc(w, h) { fw.createDocument(); var d = fw.getDocumentDOM(); d.setDocumentCanvasSize({left: 0, top: 0, right: w, bottom: h}); d.setDocumentCanvasColor("#ffffff"); return d; }
+function save(d, name) { tryIt("save " + name, function () { fw.saveDocument(d, OUT + name); }); }
+function els(d) { return d.layers[d.currentLayerNum].frames[d.currentFrameNum].elements; }
+function grad(d, el, a, b) {
+  var f = el.pathAttributes.fill; f.category = "fc_Linear";
+  f.gradient = {nodes: [{color: a, isOpacityNode: false, position: 0}, {color: b, isOpacityNode: false, position: 1}],
+                opacityNodes: [{color: "#000000", isOpacityNode: true, position: 0}, {color: "#000000", isOpacityNode: true, position: 1}]};
+  d.setFill(f);
+}
+// A small colourful picture (gradient square, red/green/blue dots, black ring, white centre), grouped.
+function picture(d, x, y, name) {
+  d.addNewRectangle({left: x, top: y, right: x + 110, bottom: y + 110}, 0); grad(d, fw.selection[0], "#ffcc00", "#3366cc");
+  var cols = ["#e02020", "#20a040", "#2040e0"];
+  for (var i = 0; i < 3; i++) { d.addNewOval({left: x + 8 + i * 34, top: y + 8, right: x + 30 + i * 34, bottom: y + 30}); d.setFillColor(cols[i]); }
+  d.addNewOval({left: x + 25, top: y + 40, right: x + 85, bottom: y + 100}); d.setFillColor("#000000");
+  d.addNewOval({left: x + 40, top: y + 55, right: x + 70, bottom: y + 85}); d.setFillColor("#ffffff");
+  var e = els(d); fw.selection = [e[0], e[1], e[2], e[3], e[4], e[5]];
+  d.group("normal"); fw.selection[0].name = name; return fw.selection[0];
+}
+function applyFx(d, label, eff) {
+  return tryIt("effect " + label, function () {
+    eff.EffectIsVisible = true; eff.category = "UNUSED"; eff.name = label;
+    d.applyEffects({category: "UNUSED", effects: [eff], name: "UNUSED"});
+    var back = fw.selection[0].effectList; return back ? back.toSource().substr(0, 400) : "no effectList";
+  });
+}
+var HUE = "{3439b08d-1922-11d3-9bde00e02910d580}", BC = "{3439b08c-1921-11d3-9bde00e02910d580}",
+    CURVES = "{3439b08e-1923-11d3-9bde00e02910d580}", LEVELS = "{d04ef8c2-71b5-11d1-8c8200a024cdc039}",
+    INVERT = "{d2541291-70d6-11d1-8c8000a024cdc039}", FILL = "{dd54adc0-a279-11d3-b92a000502f3fdbe}",
+    SHADOW = "{a7944db8-6ce2-11d1-8c76000502701850}", GAUSS = "{d04ef8c0-71b3-11d1-8c8200a024cdc039}";
+
+// 1. Adjustment filters (5 x 3 cells of 130 px) -----------------------------------------------------
+(function () {
+  var fx = [
+    ["hue+60", {EffectMoaID: HUE, hue_amount: 60, saturation_amount: 0, lightness_amount: 0, hls_colorize: false}],
+    ["hue-120-sat+40", {EffectMoaID: HUE, hue_amount: -120, saturation_amount: 40, lightness_amount: 0, hls_colorize: false}],
+    ["sat-60", {EffectMoaID: HUE, hue_amount: 0, saturation_amount: -60, lightness_amount: 0, hls_colorize: false}],
+    ["light+40-light", {EffectMoaID: HUE, hue_amount: 0, saturation_amount: 0, lightness_amount: 40, hls_colorize: false}],
+    ["colorize-h200-s50", {EffectMoaID: HUE, hue_amount: 200, saturation_amount: 50, lightness_amount: 0, hls_colorize: true}],
+    ["bright+40", {EffectMoaID: BC, brightness_amount: 40, contrast_amount: 0}],
+    ["contrast+50", {EffectMoaID: BC, brightness_amount: 0, contrast_amount: 50}],
+    ["bright-40-contrast-50", {EffectMoaID: BC, brightness_amount: -40, contrast_amount: -50}],
+    ["invert", {EffectMoaID: INVERT}],
+    ["colorfill-red-50-normal", {EffectMoaID: FILL, Color: "#ff0000", Opacity: 50, Blendmode: 0}],
+    ["colorfill-red-100-multiply", {EffectMoaID: FILL, Color: "#ff0000", Opacity: 100, Blendmode: 1}],
+    ["levels-in30-220-gamma1.5", {EffectMoaID: LEVELS, source_low_rgb: 30, source_high_rgb: 220, gamma_rgb: 1.5, dest_low_rgb: 0, dest_high_rgb: 255}],
+    ["levels-out40-200", {EffectMoaID: LEVELS, source_low_rgb: 0, source_high_rgb: 255, gamma_rgb: 1, dest_low_rgb: 40, dest_high_rgb: 200}],
+    ["levels-red-in60", {EffectMoaID: LEVELS, source_low_red: 60, source_high_red: 255, gamma_red: 1, dest_low_red: 0, dest_high_red: 255}],
+    ["curves-default", {EffectMoaID: CURVES}]
+  ];
+  var d = newDoc(5 * 130 + 20, 3 * 130 + 20);
+  for (var i = 0; i < fx.length; i++) {
+    var x = 15 + (i % 5) * 130, y = 15 + Math.floor(i / 5) * 130;
+    picture(d, x, y, "fx-" + fx[i][0]);
+    applyFx(d, fx[i][0], fx[i][1]);
+  }
+  save(d, "adjust-filters.png");
+  L("NOTE: if a filter shows no change, set it in the Filters panel by hand to the value in the object's name, and say which.");
+})();
+
+// 2. Bitmaps whose pixels sit off the object's origin (rotated, scaled, flipped, made from vectors, filtered) --
+(function () {
+  var d = newDoc(900, 420);
+  var cells = [["plain", null], ["rotate-30", function (b) { d.rotateSelection(30, "autoTrimImages transformAttributes"); }],
+               ["scale-50", function (b) { d.scaleSelection(0.5, 0.5, "autoTrimImages transformAttributes"); }],
+               ["flip-h", function (b) { d.reflectSelection(true, false, "autoTrimImages transformAttributes"); }],
+               ["skew", function (b) { d.skewSelection(20, 0, "autoTrimImages transformAttributes"); }],
+               ["shadow+hue", function (b) { d.applyEffects({category: "UNUSED", name: "UNUSED", effects: [
+                   {EffectMoaID: SHADOW, EffectIsVisible: true, ShadowAngle: 315, ShadowBlur: 4, ShadowColor: "#000000a5", ShadowDistance: 7, ShadowType: 0, category: "UNUSED", name: "shadow"},
+                   {EffectMoaID: HUE, EffectIsVisible: true, hue_amount: 90, saturation_amount: 0, lightness_amount: 0, hls_colorize: false, category: "UNUSED", name: "hue"}]}); }]];
+  for (var i = 0; i < cells.length; i++) {
+    var x = 20 + (i % 3) * 290, y = 20 + Math.floor(i / 3) * 200;
+    tryIt("bitmap " + cells[i][0], function () {
+      d.importFile(PHOTO, {left: x, top: y, right: x + 200, bottom: y + 150}, true);
+      var b = fw.selection[0]; b.name = "bmp-" + cells[i][0];
+      if (cells[i][1]) cells[i][1](b);
+      var r = d.getSelectionBounds(); return r.left + "," + r.top + "," + r.right + "," + r.bottom;
+    });
+  }
+  // Vector art turned into a bitmap: a star with a glow (the bitmap is larger than the star), and a gaussian blur.
+  tryIt("vector to bitmap (glow)", function () {
+    d.addNewOval({left: 620, top: 230, right: 720, bottom: 330}); d.setFillColor("#3366cc");
+    d.applyEffects({category: "UNUSED", name: "UNUSED", effects: [{EffectMoaID: GAUSS, EffectIsVisible: true, gaussian_blur_radius: 6, category: "UNUSED", name: "blur"}]});
+    d.convertToBitmap(); fw.selection[0].name = "bmp-from-blurred-oval"; return "ok";
+  });
+  save(d, "bitmap-offset.png");
+})();
+
+// 3. Contour gradients on non-rectangles, and dotted strokes on curves ----------------------------------
+(function () {
+  var d = newDoc(820, 440);
+  function contour(name, moveHandles) {
+    var f = fw.selection[0].pathAttributes.fill; f.category = "fc_ContourGrad";
+    f.gradient = {nodes: [{color: "#ff0000", isOpacityNode: false, position: 0}, {color: "#ffff00", isOpacityNode: false, position: 0.5}, {color: "#0000ff", isOpacityNode: false, position: 1}],
+                  opacityNodes: [{color: "#000000", isOpacityNode: true, position: 0}, {color: "#000000", isOpacityNode: true, position: 1}]};
+    d.setFill(f); fw.selection[0].name = name;
+    if (moveHandles) { d.moveFillVectorHandleBy({x: -15, y: 10}, "start", false, false); d.moveFillVectorHandleBy({x: 10, y: 20}, "end1", false, false); }
+  }
+  var shapes = [
+    ["ellipse", function (x, y) { d.addNewOval({left: x, top: y, right: x + 150, bottom: y + 100}); }],
+    ["circle", function (x, y) { d.addNewOval({left: x + 25, top: y, right: x + 125, bottom: y + 100}); }],
+    ["rounded-rect-r30", function (x, y) { d.addNewRectangle({left: x, top: y, right: x + 150, bottom: y + 100}, 0.3); }]
+  ];
+  for (var row = 0; row < 2; row++) for (var i = 0; i < 3; i++) {
+    var x = 20 + i * 180, y = 20 + row * 130;
+    tryIt("contour " + shapes[i][0] + " row " + row, function () { shapes[i][1](x, y); d.setFillColor("#ff0000"); contour("contour-" + shapes[i][0] + (row ? "-moved" : ""), row == 1); });
+  }
+  // Dotted strokes: circle, curve (an ellipse arc made by an oval), rounded rect, at 2, 4 and 8 px
+  var sizes = [2, 4, 8];
+  for (var j = 0; j < sizes.length; j++) {
+    var y = 290, x = 20 + j * 260;
+    tryIt("dotted " + sizes[j], function () {
+      function dotted(name) {
+        d.setFillColor(null);
+        d.setBrushNColor({category: "bc_Dashed", name: "bn_Dotted"}, "#204080");
+        var b = fw.selection[0].pathAttributes.brush; b.diameter = sizes[j]; d.setBrush(b);
+        fw.selection[0].name = name;
+      }
+      d.addNewOval({left: x, top: y, right: x + 120, bottom: y + 120}); dotted("dotted-circle-" + sizes[j]);
+      d.addNewRectangle({left: x + 135, top: y, right: x + 245, bottom: y + 120}, 0.4); dotted("dotted-roundrect-" + sizes[j]);
+      return fw.selection[0].pathAttributes.brush.name + " " + fw.selection[0].pathAttributes.brush.diameter;
+    });
+  }
+  save(d, "contour-dotted.png");
+})();
+
+try { var LF = OUT + "adjust-filters-offsets-contours-log.txt"; Files.deleteFileIfExisting(LF); Files.createFile(LF, ".txt", "FWMX"); var fh = Files.open(LF, true); fh.write(log.join("\r\n")); fh.close(); } catch (x) {}
+if (typeof AG != "undefined" && AG.runner) AG.L("== adjust-filters-offsets-contours\n" + "adjust-filters-offsets-contours\n" + log.join("\n")); else alert("adjust-filters-offsets-contours\n" + log.join("\n"));

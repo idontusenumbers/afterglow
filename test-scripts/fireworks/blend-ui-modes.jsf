@@ -1,0 +1,20 @@
+// blend-ui-modes.jsf - Fireworks CS6: helps set the blend modes only the UI can set (Color Burn, Soft Light,
+// Fuzzy Light) in blend-all.png or blend-burn-soft.png, whichever is the active document.
+// Each run selects every bar of the first of those modes that is still Normal. Pick that mode in the Properties
+// panel's blend menu, then run this again. When none is left it saves the document.
+var d = fw.getDocumentDOM(), all = [], groups = [["blend-color-burn", "bar-color-burn"], ["blend-soft-light", "bar-soft-light"], ["blend-fuzzy-light", "bar-fuzzy-light"]];
+var ls = d.frames[0].layers;
+for (var li = 0; li < ls.length; li++) for (var k = 0; k < ls[li].elements.length; k++) all.push(ls[li].elements[k]);
+var picked = null;
+for (var n = 0; n < groups.length && !picked; n++) {
+  var sel = [];
+  for (var k = 0; k < all.length; k++) if ((all[k].name == groups[n][0] || all[k].name == groups[n][1]) && all[k].blendMode == "normal") sel.push(all[k]);
+  if (sel.length) { fw.selection = sel; picked = groups[n][0].replace("blend-", "").replace(/-/g, " ") + " (" + sel.length + " bars)"; }
+}
+if (picked) alert("Selected the " + picked + ". Set that blend mode in the Properties panel, then run this script again.");
+else {
+  var got = [];
+  for (var n = 0; n < groups.length; n++) for (var k = 0; k < all.length; k++) if (all[k].name == groups[n][0] || all[k].name == groups[n][1]) { got.push(all[k].name + " = " + all[k].blendMode); break; }
+  fw.selection = []; fw.saveDocument(d, null);
+  alert("All set; saved " + d.docTitleWithoutExtension + ".\n" + got.join("\n"));
+}

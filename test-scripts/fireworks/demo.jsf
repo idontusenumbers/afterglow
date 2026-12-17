@@ -1,0 +1,353 @@
+// demo.jsf - Fireworks CS6: builds fireworks-demo.png, one document that shows off what the converter handles.
+// Run in Fireworks CS6: Commands > Run Script. It asks for a folder, builds the document, leaves it OPEN for the
+// hand steps in demo-steps.md (things Fireworks can't script), and writes demo-log.txt there. Every step is tried
+// on its own; failures are logged and the rest goes on. Every object is named after what it shows.
+//
+// Fonts: the "Fonts" panel shows the three states the app tells apart.
+//   installed  Arial, Georgia, Verdana, Times New Roman: on macOS and Windows alike.
+//   added      FONT_ADDED (an open-licence font shipped in test-files/fonts): install it on the Fireworks machine
+//              only. On the converting machine it is missing until its file is dropped on the app.
+//   missing    FONT_MISSING: a Windows font that macOS does not have and that can't be shipped.
+var FONT_ADDED = "DejaVu Serif", FONT_MISSING = "Sylfaen"; // ships with Windows XP and later, not with macOS
+
+var OUT = fw.browseForFolderURL("Folder to save fireworks-demo.png in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+function firstWorking(label, fns) { for (var i = 0; i < fns.length; i++) { try { fns[i](); L(label + ": ok (way " + (i + 1) + ")"); return true; } catch (e) { if (i == fns.length - 1) L(label + ": FAILED " + e); } } return false; }
+
+var W = 1200, H = 1080, DY = 0; // DY: offset added to every y of the row being built
+fw.createDocument();
+var d = fw.getDocumentDOM();
+d.setDocumentCanvasSize({left: 0, top: 0, right: W, bottom: H});
+d.setDocumentCanvasColor("#0b0d24");
+
+var SHADOW = "{a7944db8-6ce2-11d1-8c76000502701850}", INSHADOW = "{5600f702-774c-11d3-baad0000861f4d01}";
+var BEVEL = "{7fe61102-6ce2-11d1-8c76000502701850}", INGLOW = "{2ba87123-8220-11d3-baad0000861f4d01}";
+var GAUSS = "{d04ef8c0-71b3-11d1-8c8200a024cdc039}";
+var HUE = "{3439b08d-1922-11d3-9bde00e02910d580}";
+
+function sel() { return fw.selection[0]; }
+function name(n) { if (fw.selection.length) sel().name = n; }
+// New shapes take the last fill and stroke used, so every shape starts from a plain fill and no stroke.
+function plain(c) {
+    try { var f = sel().pathAttributes.fill; if (f) { f.category = "fc_Solid"; f.textureBlend = 0; f.feather = 0; f.edgeType = "antialiased"; d.setFill(f); } } catch (e) { L("  plain fill: " + e); }
+    try { d.setBrush(null); } catch (e) { }
+    d.setFillColor(c);
+}
+function rect(l, t, r, b, c, n, round) { d.addNewRectangle({left: l, top: t + DY, right: r, bottom: b + DY}, round || 0); plain(c); name(n); return sel(); }
+function oval(l, t, r, b, c, n) { d.addNewOval({left: l, top: t + DY, right: r, bottom: b + DY}); plain(c); name(n); return sel(); }
+// A stroke: a whole brush as Fireworks' History panel writes it (a partial brush is refused once the current
+// stroke is None), then the category-and-name way that worked in earlier rounds.
+function brushObj(cat, bname, diameter) {
+    return {alphaRemap: "none", angle: 0, antiAliased: true, aspect: 100, blackness: 0, category: cat, concentration: 100,
+            dashOffSize1: 2, dashOffSize2: 2, dashOffSize3: 2, dashOnSize1: 10, dashOnSize2: 1, dashOnSize3: 1,
+            diameter: diameter, feedback: "none", flowRate: 0, maxCount: 15, minSize: 1, name: bname, numDashes: 0,
+            shape: "circle", softenMode: "bell curve", softness: 0, spacing: 15, textureBlend: 0, textureEdge: 0,
+            tipColoringMode: "random", tipCount: 1, tipSpacing: 0, tipSpacingMode: "random", type: "simple"};
+}
+function stroke(cat, bname, diameter, color, edit) {
+    if (!firstWorking("  stroke " + bname, [
+            function () { var b = brushObj(cat, bname, diameter); if (edit) edit(b); d.setBrushNColor(b, color); },
+            function () { d.setBrushNColor({category: cat, name: bname}, color); var b = sel().pathAttributes.brush; b.diameter = diameter; if (edit) edit(b); d.setBrush(b); d.setBrushColor(color); }]))
+        throw "no stroke (demo-strokes.jsf tries more ways)";
+}
+function placement(where) {
+    firstWorking("  placement " + where, [function () { d.setBrushPlacement(where); }, function () { d.setBrushPlacement(where == "center" ? "centered" : where); }]);
+}
+function text(x, y, w, h, s, attrs, n, autoSize) {
+    d.addNewText({left: x, top: y + DY, right: x + w, bottom: y + h + DY}, autoSize !== false);
+    var a = {face: "Arial", size: "12pt", fillColor: "#e8e6f5", alignment: "left"};
+    for (var k in attrs) a[k] = attrs[k];
+    d.setTextRuns({initialAttrs: a, textRuns: [{changedAttrs: {}, characters: s}]});
+    name(n);
+    return sel();
+}
+function heading(x, y, s) { text(x, y, 260, 20, s.toUpperCase(), {face: "Verdana", size: "12pt", bold: true, fillColor: "#ffcf5a", rangeKerning: 1}, "heading " + s); }
+// A see-through card behind a section.
+function panel(l, t, r, b, n) { rect(l, t, r, b, "#ffffff", "card " + n, 0.08); d.setOpacity(7); }
+// A firework: a starburst (or radial) gradient that fades out, with a glow.
+function burst(cx, cy, rad, col, n) {
+    oval(cx - rad, cy - rad, cx + rad, cy + rad, col, n);
+    var nodes = [cn("#ffffff", 0), cn(col, 0.3), cn(col, 1)];
+    var ops = [{color: "#000000", isOpacityNode: true, position: 0}, {color: "#000000c0", isOpacityNode: true, position: 0.4}, {color: "#00000000", isOpacityNode: true, position: 1}];
+    grad("fc_Circular", nodes, ops);
+    fx([bevelLike(BEVEL, 4, 10, col, Math.round(rad / 6), Math.round(rad / 4), 60)]);
+    d.setBlendMode("screen");
+}
+function sparks(cx, cy, rad, col, count) {
+    for (var k = 0; k < count; k++) {
+        var a = k * 2 * Math.PI / count, r = rad * (0.85 + 0.3 * ((k * 7) % 5) / 5), x = cx + r * Math.cos(a), y = cy + r * Math.sin(a), s = 2 + (k % 3);
+        oval(x - s, y - s, x + s, y + s, k % 2 ? "#ffffff" : col, "spark");
+    }
+}
+function grad(cat, nodes, ops) {
+    var f = sel().pathAttributes.fill;
+    f.category = cat;
+    f.gradient = {nodes: nodes, opacityNodes: ops || [{color: "#000000", isOpacityNode: true, position: 0}, {color: "#000000", isOpacityNode: true, position: 1}]};
+    d.setFill(f);
+}
+function cn(c, p) { return {color: c, isOpacityNode: false, position: p}; }
+function fx(list) { d.applyEffects({category: "UNUSED", effects: list, name: "UNUSED"}); }
+function shadow(moa, blur, dist, angle, color) {
+    return {EffectMoaID: moa, EffectIsVisible: true, ShadowAngle: angle, ShadowBlur: blur, ShadowColor: color, ShadowDistance: dist, ShadowType: 0, category: "UNUSED", name: "shadow"};
+}
+function bevelLike(moa, type, width, color, glowWidth, soft, contrast) {
+    return {EffectMoaID: moa, EffectIsVisible: true, BevelType: type, BevelWidth: width, BevelContrast: contrast || 75, EdgeThreshold: 0, AngleSoftness: 3,
+            MaskSoftness: soft || 0, LightDistance: 100, LightAngle: 135, SlopeType: 0, SlopeMultiplier: 1, OuterBevelColor: color,
+            DownBlendColor: "#0000003f", HitBlendColor: "#ffffff3f", HiliteColor: "#ffffff", ShadowColor: "#000000", EmbossFaceColor: "#00000000",
+            ShowObject: false, ButtonState: 0, GlowStartDistance: 0, GlowWidth: glowWidth || 0, category: "UNUSED", name: "bevel"};
+}
+function layer(n) { d.addNewLayer(n, false); }
+
+// Title -------------------------------------------------------------------------------------------------------------
+tryIt("rename layer 1", function () { d.setLayerName(0, "Night sky"); });
+tryIt("sky", function () {
+    rect(0, 0, W, H, "#0b0d24", "night sky");
+    grad("fc_Circular", [cn("#3a1d6e", 0), cn("#1a1446", 0.55), cn("#0b0d24", 1)]);
+});
+tryIt("layer Fireworks", function () { layer("Fireworks"); });
+tryIt("bursts", function () {
+    burst(1110, 48, 46, "#ff4f8b", "burst pink");  sparks(1110, 48, 58, "#ff4f8b", 14);
+    burst(1010, 30, 28, "#36c5ff", "burst cyan");  sparks(1010, 30, 36, "#36c5ff", 10);
+    burst(920, 62, 20, "#ffcf5a", "burst gold");
+    burst(900, 870, 120, "#ff4f8b", "big burst pink"); sparks(900, 870, 150, "#ffcf5a", 24);
+    burst(1090, 760, 70, "#36c5ff", "big burst cyan"); sparks(1090, 760, 90, "#36c5ff", 16);
+    burst(1110, 960, 50, "#ffcf5a", "big burst gold"); sparks(1110, 960, 64, "#ff4f8b", 12);
+    burst(730, 990, 40, "#9d6bff", "burst violet");
+    burst(170, 990, 60, "#ffcf5a", "burst gold low"); sparks(170, 990, 78, "#ff4f8b", 14);
+    burst(420, 950, 34, "#36c5ff", "burst cyan low"); sparks(420, 950, 44, "#36c5ff", 9);
+});
+tryIt("layer Title", function () { layer("Title"); });
+tryIt("title", function () {
+    text(30, 14, 800, 50, "Afterglow", {face: "Georgia", size: "36pt", bold: true, fillColor: "#ffcf5a"}, "title (gradient text with a glow)");
+    grad("fc_Linear", [cn("#ffcf5a", 0), cn("#ff4f8b", 0.6), cn("#9d6bff", 1)]);
+    fx([bevelLike(BEVEL, 4, 10, "#ff4f8b", 3, 8, 60)]);
+    text(32, 66, 900, 20, "Fireworks PNG to SVG, PDF, Illustrator, Sketch and Affinity. Every object is named after what it shows.", {face: "Verdana", size: "11pt", fillColor: "#b9b4d8"}, "subtitle");
+});
+
+// 1. Shapes and strokes ----------------------------------------------------------------------------------------------
+tryIt("layer Shapes", function () { layer("Shapes and strokes"); });
+panel(20, 92, 310, 398, "shapes"); heading(30, 100, "Shapes and strokes");
+tryIt("rectangle", function () { rect(30, 130, 110, 190, "#36c5ff", "rectangle"); });
+tryIt("rounded rectangle", function () { rect(125, 130, 205, 190, "#36c5ff", "rounded rectangle", 0.4); });
+tryIt("ellipse", function () { oval(220, 130, 300, 190, "#36c5ff", "ellipse"); });
+tryIt("line", function () { d.addNewLine({x: 30, y: 215}, {x: 300, y: 215}); stroke("bc_Pencil", "bn_1-Pixel", 3, "#e8e6f5"); name("line 3 px"); });
+tryIt("stroke inside", function () { rect(30, 235, 110, 290, "#ffd34d", "stroke inside"); stroke("bc_Pencil", "bn_1-Pixel", 8, "#ff4f8b"); placement("inside"); });
+tryIt("stroke centre", function () { rect(125, 235, 205, 290, "#ffd34d", "stroke centre"); stroke("bc_Pencil", "bn_1-Pixel", 8, "#ff4f8b"); placement("center"); });
+tryIt("stroke outside", function () { rect(220, 235, 300, 290, "#ffd34d", "stroke outside"); stroke("bc_Pencil", "bn_1-Pixel", 8, "#ff4f8b"); placement("outside"); });
+function brushLine(y, n, edit) {
+    d.addNewLine({x: 30, y: y}, {x: 300, y: y});
+    stroke("bc_Pencil", "bn_1-Pixel", 2, "#ff4f8b", edit); name(n);
+}
+tryIt("dashed stroke", function () { brushLine(355, "dashed stroke", function (b) { b.diameter = 3; b.numDashes = 2; b.dashOnSize1 = 14; b.dashOffSize1 = 4; b.dashOnSize2 = 2; b.dashOffSize2 = 4; }); });
+tryIt("dotted stroke", function () { brushLine(375, "dotted stroke", function (b) { b.diameter = 6; b.numDashes = 0; b.spacing = 150; b.shape = "circle"; }); });
+tryIt("soft stroke line", function () { d.addNewLine({x: 30, y: 310}, {x: 300, y: 310}); stroke("bc_Air Brush", "bn_Basic", 12, "#36c5ff"); name("air brush stroke"); });
+tryIt("natural stroke line", function () { d.addNewLine({x: 30, y: 333}, {x: 300, y: 333}); stroke("bc_Charcoal", "bn_Soft", 10, "#e8e6f5"); name("charcoal stroke"); });
+
+// 2. Fills -------------------------------------------------------------------------------------------------------------
+tryIt("layer Fills", function () { layer("Fills"); });
+panel(320, 92, 610, 398, "fills"); heading(330, 100, "Fills");
+tryIt("linear gradient", function () { rect(330, 130, 410, 190, "#ff0000", "linear gradient"); grad("fc_Linear", [cn("#ff4f8b", 0), cn("#ffd34d", 1)]); });
+tryIt("radial gradient", function () { rect(425, 130, 505, 190, "#ff0000", "radial gradient"); grad("fc_Circular", [cn("#ffffff", 0), cn("#36c5ff", 1)]); });
+tryIt("cone gradient", function () { rect(520, 130, 600, 190, "#ff0000", "cone gradient"); grad("fc_Conical", [cn("#ff0000", 0), cn("#ffff00", 0.33), cn("#00ccff", 0.66), cn("#ff0000", 1)]); });
+tryIt("see-through gradient", function () { rect(330, 205, 410, 265, "#ff0000", "gradient with opacity stops"); grad("fc_Linear", [cn("#36c5ff", 0), cn("#36c5ff", 1)], [{color: "#000000", isOpacityNode: true, position: 0}, {color: "#00000000", isOpacityNode: true, position: 1}]); });
+tryIt("ripples gradient", function () { rect(425, 205, 505, 265, "#ff0000", "ripples gradient"); grad("fc_Ripple", [cn("#ff4f8b", 0), cn("#ffd34d", 1)]); });
+tryIt("texture fill", function () {
+    rect(520, 205, 600, 265, "#36c5ff", "fill texture 50% (pick a texture by hand if none shows)");
+    var f = sel().pathAttributes.fill; f.textureBlend = 50; d.setFill(f);
+});
+tryIt("contour gradient", function () { oval(520, 280, 600, 340, "#ff0000", "contour gradient"); grad("fc_ContourGrad", [cn("#ffd34d", 0), cn("#ff4f8b", 1)]); });
+tryIt("pattern fill placeholder", function () { rect(330, 280, 410, 340, "#cccccc", "pattern fill (set by hand)"); });
+tryIt("feathered edge", function () { oval(425, 280, 505, 340, "#36c5ff", "feathered edge 8"); d.setFillEdgeMode("feather", 8); });
+
+// 3. Live filters ------------------------------------------------------------------------------------------------------
+tryIt("layer Effects", function () { layer("Live filters"); });
+panel(620, 92, 910, 398, "filters"); heading(630, 100, "Live filters");
+var effects = [
+    ["drop shadow", [shadow(SHADOW, 6, 6, 315, "#000000a5")]],
+    ["inner shadow", [shadow(INSHADOW, 6, 5, 315, "#000000a5")]],
+    ["glow", [bevelLike(BEVEL, 4, 10, "#ffcc00", 6, 6)]],
+    ["inner glow", [bevelLike(INGLOW, 4, 10, "#ffffff", 6, 6)]],
+    ["inner bevel", [bevelLike(BEVEL, 0, 10, "#df0000")]],
+    ["raised emboss", [bevelLike(BEVEL, 2, 6, "#df0000")]],
+    ["gaussian blur", [{EffectMoaID: GAUSS, EffectIsVisible: true, gaussian_blur_radius: 3, category: "UNUSED", name: "blur"}]],
+    ["hue/saturation", [{EffectMoaID: HUE, EffectIsVisible: true, hls_colorize: false, hue_amount: 120, saturation_amount: 0, lightness_amount: 0, category: "UNUSED", name: "hue"}]],
+    ["shadow + glow", [bevelLike(BEVEL, 4, 10, "#ffcc00", 4, 4), shadow(SHADOW, 6, 6, 315, "#000000a5")]]
+];
+for (var i = 0; i < effects.length; i++) {
+    (function (e, i) {
+        var x = 630 + (i % 3) * 95, y = 130 + Math.floor(i / 3) * 85;
+        tryIt("effect " + e[0], function () {
+            rect(x, y, x + 70, y + 60, "#36c5ff", e[0], 0.2);
+            fx(e[1]);
+        });
+        text(x, y + 62, 90, 14, e[0], {size: "9pt", fillColor: "#b9b4d8"}, "label " + e[0]);
+    })(effects[i], i);
+}
+
+// 4. Opacity and blend modes over a striped backdrop -------------------------------------------------------------------------
+tryIt("layer Blend", function () { layer("Opacity and blend modes"); });
+panel(920, 92, 1180, 398, "blending"); heading(930, 100, "Opacity and blending");
+tryIt("backdrop", function () {
+    var cols = ["#000000", "#ff4f8b", "#ffd34d", "#ffffff"];
+    for (var k = 0; k < cols.length; k++) rect(930 + k * 60, 130, 990 + k * 60, 360, cols[k], "backdrop " + cols[k]);
+});
+var modes = [["opacity 50%", null, 50], ["multiply", "multiply", 100], ["screen", "screen", 100], ["overlay", "overlay", 100],
+             ["difference", "difference", 100], ["tint (Fireworks only)", "tint", 100], ["erase (Fireworks only)", "erase", 100]];
+for (var m = 0; m < modes.length; m++) {
+    (function (md, m) {
+        var y = 135 + m * 32;
+        tryIt("blend " + md[0], function () {
+            rect(940, y, 1160, y + 24, "#36c5ff", md[0]);
+            if (md[1]) d.setBlendMode(md[1]);
+            if (md[2] != 100) d.setOpacity(md[2]);
+        });
+        text(946, y + 5, 210, 14, md[0], {face: "Verdana", size: "9pt", bold: true, fillColor: "#ffffff"}, "label " + md[0]);
+    })(modes[m], m);
+}
+
+// 5. Masks -------------------------------------------------------------------------------------------------------------------
+tryIt("layer Masks", function () { layer("Masks"); });
+DY = 40;
+panel(20, 372, 310, 632, "masks"); heading(30, 380, "Masks");
+function maskPair(x, maskColor, kind, n) {
+    var content = rect(x, 410, x + 120, 510, "#ff0000", "masked content");
+    grad("fc_Linear", [cn("#ff4f8b", 0), cn("#36c5ff", 1)]);
+    content = sel();
+    oval(x + 10, 420, x + 110, 500, maskColor, "mask shape");
+    var m = sel();
+    fw.selection = [m, content];
+    d.group(kind);
+    name(n);
+}
+tryIt("vector mask", function () { maskPair(30, "#ffffff", "mask to path", "vector mask"); });
+tryIt("bitmap (greyscale) mask", function () { maskPair(170, "#808080", "mask to image", "greyscale mask"); });
+
+// 6. Text and fonts ------------------------------------------------------------------------------------------------------------
+tryIt("layer Text", function () { layer("Text"); });
+panel(320, 372, 885, 632, "text"); heading(330, 380, "Text");
+tryIt("wrapped paragraph", function () {
+    text(330, 410, 260, 90, "A wrapped paragraph in a fixed-width text box. The converter keeps it as real, editable text with the same line breaks.",
+         {face: "Georgia", size: "11pt", leading: 1.3, leadingMode: "percentage"}, "wrapped paragraph", false);
+});
+tryIt("centred bold", function () { text(330, 505, 260, 20, "Centred, bold and coloured", {face: "Verdana", size: "12pt", bold: true, fillColor: "#36c5ff", alignment: "center"}, "centred bold text", false); });
+tryIt("mixed styles", function () {
+    d.addNewText({left: 330, top: 575 + DY, right: 600, bottom: 595 + DY}, true);
+    d.setTextRuns({initialAttrs: {face: "Verdana", size: "12pt", fillColor: "#e8e6f5", alignment: "left"}, textRuns: [
+        {changedAttrs: {}, characters: "Mixed "}, {changedAttrs: {bold: true, fillColor: "#ff4f8b"}, characters: "bold, "},
+        {changedAttrs: {bold: false, italic: true, fillColor: "#36c5ff"}, characters: "italic, "},
+        {changedAttrs: {italic: false, underline: true, fillColor: "#e8e6f5"}, characters: "underlined"},
+        {changedAttrs: {underline: false, size: "18pt", face: "Georgia"}, characters: " and big"}]});
+    name("mixed styles in one text block");
+});
+tryIt("stroked text", function () { text(330, 530, 260, 40, "Stroked", {face: "Arial", size: "26pt", bold: true, fillColor: "#ffd34d"}, "stroked text"); stroke("bc_Pencil", "bn_1-Pixel", 2, "#ff4f8b"); });
+tryIt("text on path", function () {
+    d.addNewOval({left: 620, top: 400 + DY, right: 820, bottom: 560 + DY});
+    d.setFillColor("#00000000");
+    var path = sel();
+    text(630, 470, 200, 20, "Text running along a path, all the way round", {face: "Verdana", size: "11pt", fillColor: "#ff4f8b"}, "text on path");
+    fw.selection = [sel(), path];
+    d.attachTextToPath();
+    name("text on path");
+});
+tryIt("vertical text", function () { text(850, 400, 30, 160, "Vertical", {face: "Arial", size: "14pt"}, "vertical text", false); d.setTextOrientation("vertical right to left"); });
+tryIt("no anti-alias text", function () { text(660, 588, 220, 20, "No anti-aliasing", {face: "Verdana", size: "12pt"}, "text without anti-aliasing");
+    firstWorking("  no anti-alias", [function () { d.setFillEdgeMode("hard", 0); }, function () { d.setTextAntiAliasing("none"); }, function () { d.setTextAntiAliasing("No Anti-Alias"); }]); });
+
+tryIt("fonts card", function () { panel(895, 372, 1185, 632, "fonts"); });
+heading(900, 380, "Fonts");
+tryIt("font installed", function () {
+    text(900, 415, 290, 20, "Installed: Georgia", {face: "Georgia", size: "14pt"}, "font installed Georgia");
+    text(900, 442, 290, 20, "Installed: Times New Roman", {face: "Times New Roman", size: "14pt"}, "font installed Times New Roman");
+});
+tryIt("font added", function () {
+    text(900, 474, 290, 26, "Added: " + FONT_ADDED, {face: FONT_ADDED, size: "18pt"}, "font added " + FONT_ADDED);
+    return sel().textRuns ? sel().textRuns.initialAttrs.face : "";
+});
+tryIt("font missing", function () {
+    text(900, 512, 290, 22, "Missing: " + FONT_MISSING, {face: FONT_MISSING, size: "14pt"}, "font missing " + FONT_MISSING);
+    return sel().textRuns ? sel().textRuns.initialAttrs.face : "";
+});
+
+// 7. Symbols and bitmaps -------------------------------------------------------------------------------------------------------
+tryIt("layer Symbols", function () { layer("Symbols and bitmaps"); });
+DY = 100;
+tryIt("symbols card", function () { panel(20, 592, 610, 790, "symbols"); });
+heading(30, 600, "Symbols, bitmaps and web");
+tryIt("graphic symbol", function () {
+    rect(30, 630, 130, 680, "#36c5ff", "symbol art", 0.4);
+    stroke("bc_Pencil", "bn_1-Pixel", 2, "#e8e6f5");
+    d.convertToSymbol("graphic", "demo-panel", true);
+    name("symbol instance");
+    d.clipCopy(); d.clipPaste();
+    d.moveSelectionTo({x: 150, y: 630 + DY}, false, false);
+    d.scaleSelection(2.2, 1.6, "autoTrimImages transformAttributes");
+    name("symbol instance scaled (9-slice)");
+});
+tryIt("button symbol", function () {
+    rect(30, 720, 150, 755, "#ff4f8b", "button face", 0.5);
+    text(45, 727, 100, 20, "Button", {face: "Verdana", size: "12pt", bold: true, fillColor: "#ffffff", alignment: "center"}, "button label");
+    fw.selection = [d.layers[d.currentLayerNum].frames[d.currentFrameNum].elements[0], d.layers[d.currentLayerNum].frames[d.currentFrameNum].elements[1]];
+    d.convertToSymbol("button", "demo-button", false);
+    name("button instance");
+});
+tryIt("bitmap", function () {
+    // convertToBitmap does not exist in CS6; flattenSelection does the same for one object.
+    oval(400, 630, 500, 730, "#ffd34d", "bitmap source");
+    grad("fc_Circular", [cn("#ffffff", 0), cn("#ffd34d", 0.5), cn("#ff4f8b", 1)]);
+    firstWorking("  to bitmap", [function () { d.flattenSelection(); }, function () { d.convertToBitmap(); }]);
+    name("bitmap object");
+});
+
+tryIt("hidden layer", function () {
+    layer("Hidden layer");
+    text(30, 880, 600, 20, "This layer is hidden in Fireworks, and stays hidden after converting.", {face: "Verdana", size: "12pt", fillColor: "#c62828"}, "hidden text");
+    var li = d.currentLayerNum;
+    if (!firstWorking("  hide layer", [function () { d.setLayerVisible(li, 0, false); }, function () { d.setLayerVisible(li, -1, false); }, function () { d.layers[li].visible = false; }]))
+        throw "could not hide the layer: hide it by hand";
+});
+
+// 8. Web layer: slices and a hotspot -----------------------------------------------------------------------------------------------
+tryIt("slice around the button", function () {
+    rect(30, 720, 150, 755, "#00000000", "slice area");
+    var area = sel();
+    var names = []; for (var k in d) if (/lice|otspot/.test(k)) names.push(k); L("  slice/hotspot methods: " + names.join(", "));
+    if (!firstWorking("insert slice", [function () { d.addNewSliceAroundSelection("rectangle", false); }, function () { d.insertSliceAroundSelection("rectangle", false); },
+                                        function () { d.addNewSlice({left: 30, top: 720 + DY, right: 150, bottom: 755 + DY}); }]))
+        throw "draw the slice by hand";
+    name("slice button");
+    fw.selection = [area]; d.deleteSelection(false);
+});
+tryIt("hotspot", function () {
+    rect(400, 630, 500, 730, "#00000000", "hotspot area");
+    var area = sel();
+    if (!firstWorking("insert hotspot", [function () { d.addNewHotspotAroundSelection("circle", false); }, function () { d.insertHotspotAroundSelection("circle", false); },
+                                          function () { d.addNewHotspot("circle", {left: 400, top: 630 + DY, right: 500, bottom: 730 + DY}); }]))
+        throw "draw the hotspot by hand";
+    name("hotspot on bitmap");
+    fw.selection = [area]; d.deleteSelection(false);
+});
+
+// 9. Page 2 with three states ------------------------------------------------------------------------------------------------------------
+var paged = firstWorking("add page", [function () { d.addNewPage(); }, function () { fw.getDocumentDOM().addNewPage(); }]);
+if (paged) {
+    d = fw.getDocumentDOM();
+    tryIt("page 2 size", function () { d.setDocumentCanvasSize({left: 0, top: 0, right: 600, bottom: 300}); });
+    tryIt("page 2 name", function () { d.setPageName(d.currentPageNum, "Animation"); });
+    tryIt("states", function () {
+        d.addFrames(2, "end");
+        for (var f = 0; f < 3; f++) {
+            firstWorking("go to state " + (f + 1), [function () { d.currentFrameNum = f; if (d.currentFrameNum != f) throw "stayed " + d.currentFrameNum; },
+                                                  function () { d.changeCurrentFrame(f); }, function () { d.setCurrentFrameNum(f); }]);
+            oval(60 + f * 180, 110, 160 + f * 180, 210, ["#ff4f8b", "#ffd34d", "#36c5ff"][f], "ball state " + (f + 1));
+            text(60 + f * 180, 230, 140, 20, "State " + (f + 1), {face: "Verdana", size: "12pt"}, "label state " + (f + 1));
+        }
+        return d.frames ? d.frames.length + " states" : "";
+    });
+    tryIt("back to page 1", function () { d.changeCurrentPage(0); });
+}
+
+tryIt("save", function () { fw.saveDocument(fw.getDocumentDOM(), OUT + "fireworks-demo.png"); });
+try { var LF = OUT + "demo-log.txt"; Files.deleteFileIfExisting(LF); Files.createFile(LF, ".txt", "FWMX"); var fh = Files.open(LF, true); fh.write(log.join("\r\n")); fh.close(); } catch (x) {}
+alert(log.join("\n") + "\n\nNow do the hand steps in demo-steps.md, then save again.");

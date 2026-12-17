@@ -1,0 +1,4 @@
+// Build logic written in Java: the featuresTsv task (GenerateFeaturesTsv).
+plugins {
+    id 'java'
+}

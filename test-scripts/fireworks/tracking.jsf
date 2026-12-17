@@ -1,0 +1,24 @@
+// Tracking (letter spacing) calibration: the same line with different rangeKerning values, to learn what unit
+// Fireworks stores in RKN and how far apart it really draws the letters. Saves tracking.png in the chosen folder
+// and shows a log with what Fireworks reads back for each line. Run in Fireworks CS6 (Commands > Run Script).
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save tracking.png in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+function L(s) { log.push(s); }
+fw.createDocument();
+var d = fw.getDocumentDOM();
+d.setDocumentCanvasSize({left: 0, top: 0, right: 900, bottom: 420});
+d.setDocumentCanvasColor("#ffffff");
+var values = [0, 0.01, 0.05, 0.1, 0.5, 1, 10, -0.05];
+for (var i = 0; i < values.length; i++) {
+    try {
+        d.addNewText({left: 20, top: 20 + i * 48, right: 880, bottom: 60 + i * 48}, true);
+        d.setTextRuns({initialAttrs: {face: "Verdana", size: "20pt", fillColor: "#000000", alignment: "left", rangeKerning: values[i]},
+                       textRuns: [{changedAttrs: {}, characters: "IIIIIIIIII MMMMM " + values[i]}]});
+        fw.selection[0].name = "tracking " + values[i];
+        var t = fw.selection[0];
+        L("tracking " + values[i] + ": ok; reads back rangeKerning=" + t.textRuns.initialAttrs.rangeKerning
+          + ", width " + Math.round(t.pixelRect.right - t.pixelRect.left));
+    } catch (e) { L("tracking " + values[i] + ": FAILED " + e); }
+}
+try { fw.saveDocument(d, OUT + "tracking.png"); L("save: ok"); } catch (e) { L("save: FAILED " + e); }
+if (typeof AG != "undefined" && AG.runner) AG.L("== tracking\n" + log.join("\n")); else alert(log.join("\n"));

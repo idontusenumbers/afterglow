@@ -1,0 +1,41 @@
+// Fourth pass: dashed and dotted strokes, made by editing the brush's own settings (setting a dashed brush
+// by name failed in CS6). Writes to the chosen folder: dash-settings.png and shows a log.
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save the test files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+(function () {
+  // [name, diameter, numDashes, on1, off1, on2, off2, on3, off3, spacing]
+  var v = [["dash1-d2-on10-off2", 2, 1, 10, 2, 1, 2, 1, 2, null],
+           ["dash1-d2-on10-off5", 2, 1, 10, 5, 1, 2, 1, 2, null],
+           ["dash1-d6-on10-off5", 6, 1, 10, 5, 1, 2, 1, 2, null],
+           ["dash1-d4-on20-off10", 4, 1, 20, 10, 1, 2, 1, 2, null],
+           ["dash2-d2-on10-off2-on1-off2", 2, 2, 10, 2, 1, 2, 1, 2, null],
+           ["dash3-d2-on10-off2-on4-off2-on1-off2", 2, 3, 10, 2, 4, 2, 1, 2, null],
+           ["dots-d10-spacing70", 10, 0, 0, 0, 0, 0, 0, 0, 70],
+           ["dots-d10-spacing150", 10, 0, 0, 0, 0, 0, 0, 0, 150],
+           ["dots-d10-spacing300", 10, 0, 0, 0, 0, 0, 0, 0, 300]];
+  fw.createDocument(); var d = fw.getDocumentDOM();
+  d.setDocumentCanvasSize({left: 0, top: 0, right: 420, bottom: v.length * 30 + 10}); d.setDocumentCanvasColor("#ffffff");
+  for (var i = 0; i < v.length; i++) {
+    var y = 20 + i * 30;
+    d.addNewLine({x: 20, y: y}, {x: 400, y: y});
+    fw.selection[0].name = "stroke-" + v[i][0];
+    tryIt("stroke " + v[i][0], function () {
+      var b = fw.selection[0].pathAttributes.brush;
+      if (b == null) { d.setBrushNColor({category: "bc_Pencil", name: "bn_1-Pixel", diameter: 2}, "#204080"); b = fw.selection[0].pathAttributes.brush; }
+      b.diameter = v[i][1];
+      b.numDashes = v[i][2];
+      b.dashOnSize1 = v[i][3]; b.dashOffSize1 = v[i][4];
+      b.dashOnSize2 = v[i][5]; b.dashOffSize2 = v[i][6];
+      b.dashOnSize3 = v[i][7]; b.dashOffSize3 = v[i][8];
+      if (v[i][9] != null) { b.spacing = v[i][9]; b.shape = "circle"; }
+      d.setBrush(b);
+      d.setBrushColor("#204080");
+      var n = fw.selection[0].pathAttributes.brush;
+      return "numDashes " + n.numDashes + ", on1 " + n.dashOnSize1 + ", spacing " + n.spacing + ", diameter " + n.diameter;
+    });
+  }
+  tryIt("save", function () { fw.saveDocument(d, OUT + "dash-settings.png"); });
+})();
+if (typeof AG != "undefined" && AG.runner) AG.L("== dash-settings\n" + log.join("\n")); else alert(log.join("\n"));

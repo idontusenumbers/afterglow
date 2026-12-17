@@ -1,0 +1,109 @@
+// Afterglow test-file generator. Run in Fireworks: Commands > Run Script... and pick this file.
+// Builds small documents that each vary ONE setting, and saves them as Fireworks PNGs in a folder you choose.
+// Each object is named after the setting it tests, so the converter can match bytes to settings.
+// Nothing outside the chosen folder is touched.
+
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save the test files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+try { if (!Files.exists(OUT)) Files.createDirectory(OUT); } catch (e) { log.push("mkdir: " + e); }
+
+function newDoc(w, h, bg) {
+  fw.createDocument();
+  var dom = fw.getDocumentDOM();
+  dom.setDocumentCanvasSize({left: 0, top: 0, right: w, bottom: h});
+  dom.setDocumentCanvasColor(bg || "#ffffff");
+  return dom;
+}
+function rect(dom, l, t, r, b, color, name) {
+  dom.addNewRectangle({left: l, top: t, right: r, bottom: b}, 0);
+  dom.setFillColor(color);
+  try { dom.setBrushNColor(null, "#000000"); } catch (e) {}
+  if (name) fw.selection[0].name = name;
+}
+function label(dom, x, y, s) {
+  dom.addNewText({left: x, top: y, right: x + 120, bottom: y + 14}, true);
+  dom.setTextRuns({initialAttrs: {alignment: "left", face: "Arial", size: "10pt", fillColor: "#000000",
+    bold: false, italic: false, underline: false, leading: 1, leadingMode: "percentage", horizontalScale: 1,
+    rangeKerning: 0, baselineShift: 0, paragraphIndent: 0, paragraphSpacingAfter: 0, paragraphSpacingBefore: 0},
+    textRuns: [{changedAttrs: {}, characters: s}]});
+  fw.selection[0].name = "label";
+}
+function save(dom, name) {
+  try { fw.saveDocument(dom, OUT + name + ".png"); log.push("saved " + name); }
+  catch (e) { log.push("save " + name + ": " + e); }
+  try { fw.closeDocument(dom, false); } catch (e) {}
+}
+
+// 1. Blend modes: a colour bar over a backdrop of black, mid grey, white and a colour ramp.
+(function () {
+  var modes = ["normal", "darken", "multiply", "color burn", "inverse color burn", "lighten", "screen",
+    "color dodge", "inverse color dodge", "overlay", "soft light", "hard light", "difference", "exclusion",
+    "hue", "saturation", "color", "luminosity", "invert", "tint", "erase", "average"];
+  var dom = newDoc(420, 30 * modes.length + 10);
+  for (var i = 0; i < modes.length; i++) {
+    var y = 5 + i * 30;
+    rect(dom, 120, y, 170, y + 26, "#000000", "backdrop-black");
+    rect(dom, 170, y, 220, y + 26, "#808080", "backdrop-grey");
+    rect(dom, 220, y, 270, y + 26, "#ffffff", "backdrop-white");
+    rect(dom, 270, y, 320, y + 26, "#3366cc", "backdrop-blue");
+    rect(dom, 320, y, 370, y + 26, "#ffcc00", "backdrop-yellow");
+    rect(dom, 130, y + 6, 360, y + 20, "#c04020", "blend-" + modes[i]);
+    try { dom.setBlendMode(modes[i]); } catch (e) { log.push("blend " + modes[i] + ": " + e); }
+    label(dom, 5, y + 6, modes[i]);
+  }
+  save(dom, "blend-modes");
+})();
+
+// 2. Bevels and embosses: one rounded square per type, width and slope.
+(function () {
+  var BEVEL = "{7fe61102-6ce2-11d1-8c76000502701850}";
+  function bevel(type, width, slope, button) {
+    return {EffectMoaID: BEVEL, EffectIsVisible: true, BevelType: type, BevelWidth: width, BevelContrast: 75,
+      EdgeThreshold: 0, AngleSoftness: 3, MaskSoftness: 0, LightDistance: 100, LightAngle: 135,
+      SlopeType: slope, SlopeMultiplier: 1, OuterBevelColor: "#df0000", DownBlendColor: "#0000003f",
+      HitBlendColor: "#ffffff3f", HiliteColor: "#ffffff", ShadowColor: "#000000",
+      EmbossFaceColor: "#00000000", ShowObject: false, ButtonState: button, GlowStartDistance: 0, GlowWidth: 0};
+  }
+  var rows = [];
+  var types = [[0, "inner"], [1, "outer"], [2, "raised-emboss"], [3, "inset-emboss"]];
+  var widths = [2, 6, 10, 20];
+  for (var t = 0; t < types.length; t++) for (var w = 0; w < widths.length; w++)
+    rows.push({type: types[t][0], width: widths[w], slope: 0, button: 0, name: types[t][1] + "-w" + widths[w]});
+  for (var s = 1; s <= 6; s++) rows.push({type: 0, width: 10, slope: s, button: 0, name: "inner-w10-slope" + s});
+  for (var b = 1; b <= 3; b++) rows.push({type: 0, width: 10, slope: 0, button: b, name: "inner-w10-button" + b});
+  var cols = 6, cell = 90;
+  var dom = newDoc(cols * cell, Math.ceil(rows.length / cols) * cell, "#ffffff");
+  for (var i = 0; i < rows.length; i++) {
+    var x = (i % cols) * cell + 15, y = Math.floor(i / cols) * cell + 15, r = rows[i];
+    rect(dom, x, y, x + 60, y + 60, "#3399ff", "bevel-" + r.name);
+    try { dom.applyEffects({category: "UNUSED", name: "UNUSED", effects: [bevel(r.type, r.width, r.slope, r.button)]}); }
+    catch (e) { log.push("bevel " + r.name + ": " + e); }
+  }
+  save(dom, "bevels");
+})();
+
+// 3. Text: fixed-width boxes with each alignment, leading and mixed sizes.
+(function () {
+  var words = "Fireworks wraps this paragraph inside a fixed width box so we can measure where lines break and how far apart they are.";
+  var aligns = ["left", "center", "right", "justify"];
+  var leads = [1, 1.5];
+  var dom = newDoc(560, 520, "#ffffff");
+  var i = 0;
+  for (var a = 0; a < aligns.length; a++) for (var l = 0; l < leads.length; l++) {
+    var x = 10 + (i % 2) * 275, y = 10 + Math.floor(i / 2) * 125;
+    dom.addNewText({left: x, top: y, right: x + 250, bottom: y + 20}, true);
+    dom.setTextRuns({initialAttrs: {alignment: aligns[a], face: "Arial", size: "12pt", fillColor: "#000000",
+      bold: false, italic: false, underline: false, leading: leads[l], leadingMode: "percentage", horizontalScale: 1,
+      rangeKerning: 0, baselineShift: 0, paragraphIndent: 0, paragraphSpacingAfter: 0, paragraphSpacingBefore: 0},
+      textRuns: [{changedAttrs: {}, characters: words},
+                 {changedAttrs: {size: "18pt", fillColor: "#cc0000"}, characters: " Bigger red words"},
+                 {changedAttrs: {size: "12pt", fillColor: "#000000"}, characters: " then normal again.\rSecond paragraph."}]});
+    try { fw.selection[0].autoExpand = false; dom.setTextRectangle({left: x, top: y, right: x + 250, bottom: y + 110}); }
+    catch (e) { log.push("text box " + aligns[a] + ": " + e); }
+    fw.selection[0].name = "text-" + aligns[a] + "-lead" + leads[l];
+    i++;
+  }
+  save(dom, "text-wrap");
+})();
+
+if (typeof AG != "undefined" && AG.runner) AG.L("== bevels-blend-modes-text-wrap\n" + "Afterglow tests:\n" + log.join("\n")); else alert("Afterglow tests:\n" + log.join("\n"));

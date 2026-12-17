@@ -1,0 +1,65 @@
+// fx-sweep.jsf - Fireworks CS6: one blue square (and one text) per cell, each with ONE live effect at known
+// settings, to fit the converter's native Illustrator / Affinity effect mappings. Saves to the chosen folder: fx-sweep.png
+// and shows a log. Run in Fireworks CS6 (Commands > Run Script).
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save the test files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+var SHADOW = "{a7944db8-6ce2-11d1-8c76000502701850}", INSHADOW = "{5600f702-774c-11d3-baad0000861f4d01}";
+var BEVEL = "{7fe61102-6ce2-11d1-8c76000502701850}", INGLOW = "{2ba87123-8220-11d3-baad0000861f4d01}";
+var GAUSS = "{d04ef8c0-71b3-11d1-8c8200a024cdc039}";
+function shadow(moa, blur, dist, angle, color) {
+  return {EffectMoaID: moa, EffectIsVisible: true, ShadowAngle: angle, ShadowBlur: blur, ShadowColor: color, ShadowDistance: dist, ShadowType: 0, category: "UNUSED", name: "shadow"};
+}
+function glow(moa, width, soft, start, color, contrast) {
+  return {EffectMoaID: moa, EffectIsVisible: true, BevelType: 4, BevelWidth: 10, BevelContrast: contrast, EdgeThreshold: 0, AngleSoftness: 3,
+          MaskSoftness: soft, LightDistance: 100, LightAngle: 135, SlopeType: 0, SlopeMultiplier: 1, OuterBevelColor: color,
+          DownBlendColor: "#0000003f", HitBlendColor: "#ffffff3f", HiliteColor: "#ffffff", ShadowColor: "#000000", EmbossFaceColor: "#00000000",
+          ShowObject: false, ButtonState: 0, GlowStartDistance: start, GlowWidth: width, category: "UNUSED", name: "glow"};
+}
+var cells = [
+  ["shadow-b0-d7", shadow(SHADOW, 0, 7, 315, "#000000a5")],
+  ["shadow-b4-d7", shadow(SHADOW, 4, 7, 315, "#000000a5")],
+  ["shadow-b8-d7", shadow(SHADOW, 8, 7, 315, "#000000a5")],
+  ["shadow-b16-d10", shadow(SHADOW, 16, 10, 315, "#000000a5")],
+  ["shadow-b4-d10-a45-red", shadow(SHADOW, 4, 10, 45, "#ff0000ff")],
+  ["shadow-b8-d0-op100", shadow(SHADOW, 8, 0, 315, "#000000ff")],
+  ["inshadow-b4-d7", shadow(INSHADOW, 4, 7, 315, "#000000a5")],
+  ["inshadow-b10-d4", shadow(INSHADOW, 10, 4, 315, "#000000a5")],
+  ["glow-w4-s4", glow(BEVEL, 4, 4, 0, "#ffcc00", 75)],
+  ["glow-w0-s8", glow(BEVEL, 0, 8, 0, "#ffcc00", 75)],
+  ["glow-w8-s0", glow(BEVEL, 8, 0, 0, "#ffcc00", 100)],
+  ["glow-w4-s12", glow(BEVEL, 4, 12, 0, "#ff0000", 100)],
+  ["inglow-w4-s4", glow(INGLOW, 4, 4, 0, "#ffcc00", 75)],
+  ["inglow-w0-s8", glow(INGLOW, 0, 8, 0, "#ffffff", 100)],
+  ["gauss-1", {EffectMoaID: GAUSS, EffectIsVisible: true, gaussian_blur_radius: 1, category: "UNUSED", name: "gauss"}],
+  ["gauss-4", {EffectMoaID: GAUSS, EffectIsVisible: true, gaussian_blur_radius: 4, category: "UNUSED", name: "gauss"}],
+  ["gauss-10", {EffectMoaID: GAUSS, EffectIsVisible: true, gaussian_blur_radius: 10, category: "UNUSED", name: "gauss"}],
+  ["feather-8", null],
+  ["text-shadow-b4-d4", shadow(SHADOW, 4, 4, 315, "#000000a5")],
+  ["shadow+glow", null]
+];
+fw.createDocument();
+var d = fw.getDocumentDOM();
+var COLS = 5, CW = 140, CH = 140;
+d.setDocumentCanvasSize({left: 0, top: 0, right: COLS * CW, bottom: Math.ceil(cells.length / COLS) * CH});
+d.setDocumentCanvasColor("#ffffff");
+for (var i = 0; i < cells.length; i++) {
+  var x = 35 + (i % COLS) * CW, y = 35 + Math.floor(i / COLS) * CH, name = cells[i][0], eff = cells[i][1];
+  if (name.indexOf("text") == 0) {
+    tryIt("text " + name, function () {
+      d.addNewText({left: x - 20, top: y + 15, right: x + 110, bottom: y + 60}, true);
+      d.setTextRuns({initialAttrs: {face: "Arial", size: "32pt", fillColor: "#3366cc", bold: true}, textRuns: [{changedAttrs: {}, characters: "Text"}]});
+    });
+  } else {
+    d.addNewRectangle({left: x, top: y, right: x + 70, bottom: y + 70}, 0);
+    d.setFillColor("#3366cc");
+  }
+  fw.selection[0].name = name;
+  if (name == "feather-8") { tryIt("feather", function () { d.setFillEdgeMode("feather", 8); }); continue; }
+  if (name == "shadow+glow") eff = null;
+  var list = name == "shadow+glow" ? [shadow(SHADOW, 6, 7, 315, "#000000a5"), glow(BEVEL, 3, 4, 0, "#ff0000", 75)] : [eff];
+  tryIt("effect " + name, function () { d.applyEffects({category: "UNUSED", effects: list, name: "UNUSED"}); });
+}
+tryIt("save", function () { fw.saveDocument(d, OUT + "fx-sweep.png"); });
+if (typeof AG != "undefined" && AG.runner) AG.L("== fx-sweep\n" + log.join("\n")); else alert(log.join("\n"));

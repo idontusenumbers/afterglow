@@ -1,0 +1,26 @@
+// button-states-editor.jsf - Fireworks CS6: run INSIDE the button editor of button-states.png's state-button
+// (double-click the button first). Copies the Up state into Over, Down and Over While Down, and makes each one look
+// different: Over orange with black text, Down dark red with yellow text and moved 2 px, Over While Down pink with
+// white text. Then close the editor and save button-states.png.
+var d = fw.getDocumentDOM(), log = [];
+var states = [["Over", "#ff9900", "#000000"], ["Down", "#993300", "#ffff66"], ["Over+Down", "#cc0066", "#ffffff"]];
+function web(ly) { return ly.layerType == "web" || ly.name == "Web Layer"; }
+try {
+  if (d.frames.length < 4) d.addFrames(4 - d.frames.length, "end", false, false);
+  for (var s = 0; s < 3; s++) {
+    var fi = s + 1, have = 0, sel = [];
+    for (var li = 0; li < d.frames[fi].layers.length; li++) if (!web(d.frames[fi].layers[li])) have += d.frames[fi].layers[li].elements.length;
+    if (have) { log.push(states[s][0] + ": already has " + have + " objects"); continue; }
+    for (var li = 0; li < d.frames[0].layers.length; li++) { var ly = d.frames[0].layers[li]; if (web(ly)) continue; for (var k = 0; k < ly.elements.length; k++) sel.push(ly.elements[k]); }
+    d.currentFrameNum = 0; fw.selection = sel; d.cloneSelection(); d.moveSelectionToFrame(fi, false);
+    d.currentFrameNum = fi;
+    var c = fw.selection;
+    for (var k = 0; k < c.length; k++) {
+      fw.selection = [c[k]];
+      if (c[k].toString().indexOf("Text") >= 0) d.setTextRuns({initialAttrs: {face: "Arial", size: "18pt", fillColor: states[s][2], alignment: "center", bold: true}, textRuns: [{changedAttrs: {}, characters: states[s][0]}]});
+      else { d.setFillColor(states[s][1]); if (s == 1) d.moveSelectionBy({x: 2, y: 2}, false, false); }
+    }
+    log.push(states[s][0] + ": ok");
+  }
+} catch (e) { log.push("FAILED " + e + " (is the button editor open?)"); }
+alert("button-states-editor\n" + log.join("\n") + "\n\nClose the button editor and save button-states.png.");

@@ -1,0 +1,141 @@
+// helpers.jsf - shared by the Fireworks CS6 test-file scripts in this folder. It is not run on its own: the other
+// scripts load it with fw.runScript. Everything lives in the global object AG, so it does not clash with the
+// older scripts' own helper names.
+//
+// A script run on its own asks for a folder (AG.out) and ends with AG.finish, which writes <name>-log.txt and shows
+// a summary. Under make-test-files.jsf the folder is asked once, and finish only adds to the shared log.
+
+var AG = (typeof AG != "undefined" && AG) ? AG : {};
+(function () {
+  if (!AG.log) AG.log = [];
+  AG.L = function (s) { AG.log.push(s); };
+  AG.out = function () {
+    if (!AG.OUT) {
+      var o = fw.browseForFolderURL("Folder to save the test files in");
+      if (!o) throw "No folder chosen";
+      if (o.charAt(o.length - 1) != "/") o += "/";
+      AG.OUT = o;
+    }
+    return AG.OUT;
+  };
+  // Runs f; logs "label: ok (result)" or "label: FAILED error". Returns true when it worked.
+  AG.tryIt = function (label, f) {
+    try { var r = f(); AG.L(label + ": ok" + (r !== undefined && r !== "" ? " (" + r + ")" : "")); return true; }
+    catch (e) { AG.L(label + ": FAILED " + e); return false; }
+  };
+  // Tries each way in turn until one works (for calls whose name or arguments differ between versions).
+  AG.first = function (label, fs) {
+    var errs = [];
+    for (var i = 0; i < fs.length; i++) {
+      try { var r = fs[i](); AG.L(label + ": ok, way " + (i + 1) + (r !== undefined && r !== "" ? " (" + r + ")" : "")); return true; }
+      catch (e) { errs.push(e); }
+    }
+    AG.L(label + ": FAILED " + errs.join(" | "));
+    return false;
+  };
+  AG.newDoc = function (w, h, colour) {
+    fw.createDocument();
+    var d = fw.getDocumentDOM();
+    d.setDocumentCanvasSize({left: 0, top: 0, right: w, bottom: h});
+    d.setDocumentCanvasColor(colour || "#ffffff");
+    return d;
+  };
+  AG.noStroke = function (d) { try { d.setBrushNColor(null, "#000000"); } catch (e) {} };
+  // Solid fill. A new object takes the last fill used, so after a gradient setFillColor alone would leave a
+  // gradient in the new colour.
+  AG.fill = function (d, colour) {
+    d.setFillColor(colour);
+    var f = fw.selection[0].pathAttributes.fill;
+    if (f && f.category != "fc_Solid") { f.category = "fc_Solid"; f.name = "fn_Normal"; d.setFill(f); d.setFillColor(colour); }
+  };
+  AG.rect = function (d, l, t, r, b, colour, name, roundness) {
+    d.addNewRectangle({left: l, top: t, right: r, bottom: b}, roundness || 0);
+    AG.fill(d, colour); AG.noStroke(d);
+    fw.selection[0].name = name;
+    return fw.selection[0];
+  };
+  AG.oval = function (d, r) { try { d.addNewEllipse(r); } catch (e) { d.addNewOval(r); } AG.noStroke(d); return fw.selection[0]; };
+  // Text block. w < 0 makes an auto-sized block; runs (optional) replaces the single run of s.
+  AG.text = function (d, x, y, w, h, s, name, attrs, runs) {
+    d.addNewText({left: x, top: y, right: x + (w < 0 ? 300 : w), bottom: y + h}, w < 0);
+    var a = {face: "Arial", size: "16pt", fillColor: "#000000", alignment: "left"};
+    for (var k in attrs) a[k] = attrs[k];
+    d.setTextRuns({initialAttrs: a, textRuns: runs || [{changedAttrs: {}, characters: s}]});
+    fw.selection[0].name = name;
+    return fw.selection[0];
+  };
+  AG.linear = function (nodes) {
+    var n = [];
+    for (var i = 0; i < nodes.length; i++) n.push({color: nodes[i][0], isOpacityNode: false, position: nodes[i][1]});
+    return {nodes: n, opacityNodes: [{color: "#000000", isOpacityNode: true, position: 0}, {color: "#000000", isOpacityNode: true, position: 1}]};
+  };
+  // Fills the selected object with a linear gradient: nodes = [[colour, position], ...].
+  AG.gradient = function (d, nodes) {
+    var f = fw.selection[0].pathAttributes.fill;
+    f.category = "fc_Linear";
+    f.gradient = AG.linear(nodes);
+    d.setFill(f);
+  };
+  AG.save = function (d, name) {
+    fw.selection = [];
+    return AG.tryIt("save " + name + ".png", function () { fw.saveDocument(d, AG.out() + name + ".png"); });
+  };
+  // All objects on the first frame of every layer.
+  AG.all = function (d) {
+    var r = [], ls = d.frames[0].layers;
+    for (var li = 0; li < ls.length; li++) for (var k = 0; k < ls[li].elements.length; k++) r.push(ls[li].elements[k]);
+    return r;
+  };
+  AG.find = function (d, name) { var a = AG.all(d); for (var i = 0; i < a.length; i++) if (a[i].name == name) return a[i]; return null; };
+  AG.clone = function (o) { return eval("(" + o.toSource() + ")"); };
+  // Fireworks' stroke presets (dom.brushes), skipping any that can't be read. Call it on a new document: reading
+  // dom.brushes fails on one that has just been saved. A script gets a brush category only
+  // by passing one of these to setBrushNColor; a made-up brush object does not pick one. Copying them with
+  // toSource fails on some presets, so they are passed as they are and changed on the stroked object afterwards.
+  AG.presets = function () {
+    var bs = fw.getDocumentDOM().brushes, r = [];
+    for (var i = 0; i < bs.length; i++) { try { var b = bs[i]; if (b.category && b.name) r.push(b); } catch (e) { AG.L("  preset " + i + ": FAILED " + e); } }
+    return r;
+  };
+  AG.preset = function (category, name) {
+    var bs = AG.presets();
+    for (var i = 0; i < bs.length; i++) if (bs[i].category == category && bs[i].name == name) return bs[i];
+    throw "no stroke preset " + category + "/" + name;
+  };
+  // Strokes the selected object with a preset (an object from AG.presets, or category and name), then changes the
+  // brush fields in extra (diameter, softness, ...) and the placement.
+  AG.strokeWith = function (d, preset, colour, extra, placement) {
+    d.setBrushNColor(preset, colour);
+    var has = false; for (var k in extra) has = true;
+    if (has) { var b = fw.selection[0].pathAttributes.brush; for (var k in extra) b[k] = extra[k]; d.setBrush(b); d.setBrushColor(colour); }
+    if (placement) d.setBrushPlacement(placement);
+    var r = fw.selection[0].pathAttributes;
+    return r.brush.name + " " + r.brush.diameter + "px" + (placement ? " " + r.brushPlacement : "");
+  };
+  AG.stroke = function (d, category, name, colour, extra, placement) { return AG.strokeWith(d, AG.preset(category, name), colour, extra, placement); };
+  AG.closeTitled = function (re) {
+    var ds = fw.documents;
+    for (var i = ds.length - 1; i >= 0; i--) if (re.test(ds[i].docTitleWithoutExtension || "")) fw.closeDocument(ds[i], false);
+  };
+  AG.writeText = function (url, text) {
+    Files.deleteFileIfExisting(url);
+    Files.createFile(url, ".txt", "FWMX");
+    var fh = Files.open(url, true); fh.write(text); fh.close();
+  };
+  AG.handSteps = [];
+  // A step the script can't do: collected and shown at the end.
+  AG.hand = function (file, step) { AG.handSteps.push(file + ": " + step); AG.L("HAND STEP " + file + ": " + step); };
+  // Ends one script. On its own it writes <name>-log.txt next to the files and shows the failures and hand steps.
+  AG.finish = function (name) {
+    if (AG.runner) { AG.L("== " + name + " done"); return; }
+    var fails = [];
+    for (var i = 0; i < AG.log.length; i++) if (/FAILED/.test(AG.log[i])) fails.push(AG.log[i]);
+    try { AG.writeText(AG.out() + name + "-log.txt", AG.log.join("\r\n")); } catch (e) { fails.push("log file: " + e); }
+    var msg = name + ": " + fails.length + " failed" + (fails.length ? "\n" + fails.slice(0, 12).join("\n") : "");
+    if (AG.handSteps.length) msg += "\n\nBy hand (see hand-steps.md):\n" + AG.handSteps.join("\n");
+    AG.log = []; AG.handSteps = []; AG.OUT = null;
+    alert(msg);
+  };
+  // Loads helpers into a script that runs on its own; under the runner they are already there.
+  AG.ready = true;
+})();

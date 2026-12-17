@@ -1,0 +1,165 @@
+// realworld-cases.jsf - Fireworks CS6: small test files for problems first found in real-world files
+// (Illustrator rounds 36-45). Writes to the chosen folder: grad-span.png, text-breaks.png, fx-overlay.png,
+// mask-group-path.png and realworld-cases-log.txt. Run in Fireworks CS6: Commands > Run Script.
+//
+// grad-span       apacheicon-tag / wizard, javalib, lancaster, othello: linear gradients whose handles do not
+//                     span the shape (start inside or outside it, turned), with see-through opacity stops; one
+//                     off-centre radial for later.
+// text-breaks     business-card: small paragraphs ending in a bigger line break (Fireworks counts the break in
+//                     the line height), paragraphs aligned differently in one text block; adwords / joust: bold
+//                     and family-style font names.
+// fx-overlay      othello / apacheicon: a shape with live effects under a half-transparent highlight and under a
+//                     soft-edged picture (the effect art must not show the highlight twice).
+// mask-group-path 2006-prototype: a vector mask whose mask object is a group holding one path.
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save the test files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+function newDoc(w, h) { fw.createDocument(); var d = fw.getDocumentDOM(); d.setDocumentCanvasSize({left: 0, top: 0, right: w, bottom: h}); d.setDocumentCanvasColor("#ffffff"); return d; }
+function save(d, name) { tryIt("save " + name, function () { fw.saveDocument(d, OUT + name); }); }
+function els(d) { return d.layers[d.currentLayerNum].frames[d.currentFrameNum].elements; }
+function rect(d, l, t, r, b, c, n) { d.addNewRectangle({left: l, top: t, right: r, bottom: b}, 0); d.setFillColor(c); fw.selection[0].name = n; return fw.selection[0]; }
+function setGrad(d, cat, nodes, ops) {
+  var f = fw.selection[0].pathAttributes.fill;
+  f.category = cat;
+  f.gradient = {nodes: nodes, opacityNodes: ops};
+  d.setFill(f);
+}
+function cn(c, p) { return {color: c, isOpacityNode: false, position: p}; }
+function on(a, p) { return {color: a, isOpacityNode: true, position: p}; }
+var OPAQUE = [on("#000000", 0), on("#000000", 1)];
+var SHADOW = "{a7944db8-6ce2-11d1-8c76000502701850}", INGLOW = "{2ba87123-8220-11d3-baad0000861f4d01}";
+function fx(d, label, list) {
+  return tryIt("effects " + label, function () {
+    d.applyEffects({category: "UNUSED", effects: list, name: "UNUSED"});
+    var back = fw.selection[0].effectList; return back ? back.toSource().substr(0, 200) : "no effectList";
+  });
+}
+function shadow(blur, dist, color) {
+  return {EffectMoaID: SHADOW, EffectIsVisible: true, ShadowAngle: 270, ShadowBlur: blur, ShadowColor: color, ShadowDistance: dist, ShadowType: 0, category: "UNUSED", name: "shadow"};
+}
+function inglow(width, soft, color) {
+  return {EffectMoaID: INGLOW, EffectIsVisible: true, BevelType: 4, BevelWidth: 10, BevelContrast: 100, EdgeThreshold: 0, AngleSoftness: 3,
+          MaskSoftness: soft, LightDistance: 100, LightAngle: 135, SlopeType: 0, SlopeMultiplier: 1, OuterBevelColor: color,
+          DownBlendColor: "#0000003f", HitBlendColor: "#ffffff3f", HiliteColor: "#ffffff", ShadowColor: "#000000", EmbossFaceColor: "#00000000",
+          ShowObject: false, ButtonState: 0, GlowStartDistance: 0, GlowWidth: width, category: "UNUSED", name: "inglow"};
+}
+
+// 1. Gradients that don't span their shape -----------------------------------------------------------------
+(function () {
+  var d = newDoc(4 * 150 + 20, 2 * 150 + 20);
+  // a striped backdrop so see-through stops show
+  for (var k = 0; k < 16; k++) rect(d, 0, k * 20, 640, k * 20 + 10, "#dde4ee", "stripe-" + k);
+  var cells = [
+    // name, category, colour nodes, opacity nodes, start move, end move
+    ["lin-inside-turned", "fc_Linear", [cn("#ffffff", 0), cn("#999999", 0.6), cn("#666666", 1)], OPAQUE, {x: 30, y: 25}, {x: -10, y: 30}],
+    ["lin-overlay-fade", "fc_Linear", [cn("#ffffff", 0), cn("#d5d5d5", 0.26), cn("#666666", 1)],
+        [on("#00000000", 0), on("#000000a8", 0.26), on("#000000d4", 0.63), on("#000000", 1)], {x: -40, y: -30}, {x: 20, y: 10}],
+    ["lin-short-ends-early", "fc_Linear", [cn("#3366cc", 0), cn("#ffcc00", 1)], OPAQUE, {x: 20, y: 0}, {x: -50, y: 20}],
+    ["lin-starts-outside", "fc_Linear", [cn("#e02020", 0), cn("#20a040", 0.5), cn("#2040e0", 1)], OPAQUE, {x: -60, y: -60}, {x: 0, y: 0}],
+    ["lin-steep-fade", "fc_Linear", [cn("#000000", 0), cn("#000000", 1)], [on("#000000", 0), on("#00000000", 1)], {x: 0, y: 10}, {x: -45, y: -20}],
+    ["lin-rotated-ellipse", "fc_Linear", [cn("#ffffff", 0), cn("#333333", 1)], OPAQUE, {x: 15, y: -10}, {x: 30, y: 40}],
+    ["radial-off-centre", "fc_Radial", [cn("#ffffff", 0), cn("#3366cc", 1)], OPAQUE, {x: -30, y: -25}, {x: -20, y: -20}],
+    ["radial-off-centre-fade", "fc_Radial", [cn("#ffcc00", 0), cn("#e02020", 1)], [on("#000000", 0), on("#00000000", 1)], {x: 25, y: 20}, {x: 0, y: 0}]
+  ];
+  for (var i = 0; i < cells.length; i++) {
+    var c = cells[i], x = 20 + (i % 4) * 150, y = 20 + Math.floor(i / 4) * 150;
+    if (c[0] == "lin-rotated-ellipse") { d.addNewOval({left: x, top: y + 20, right: x + 120, bottom: y + 100}); fw.selection[0].name = c[0]; }
+    else rect(d, x, y, x + 120, y + 120, "#ff0000", c[0]);
+    tryIt("gradient " + c[0], function () {
+      setGrad(d, c[1], c[2], c[3]);
+      d.moveFillVectorHandleBy(c[4], "start", false, false);
+      d.moveFillVectorHandleBy(c[5], "end1", false, false);
+      return fw.selection[0].pathAttributes.fill.category;
+    });
+  }
+  save(d, "grad-span.png");
+})();
+
+// 2. Line breaks bigger than their line, mixed alignment, bold / family-style fonts ---------------------------------
+(function () {
+  var d = newDoc(620, 460);
+  tryIt("text business-card style", function () {
+    d.addNewText({left: 20, top: 20, right: 300, bottom: 300}, false);
+    var big = {size: "22pt"}, small = {size: "14pt"};
+    d.setTextRuns({initialAttrs: {face: "Comic Sans MS", size: "18pt", fillColor: "#000000", alignment: "left", leading: 1.277, leadingMode: "percentage"},
+      textRuns: [
+        {changedAttrs: {size: "18pt", alignment: "left"}, characters: "LEFT HEADER"},
+        {changedAttrs: big, characters: "\r"},
+        {changedAttrs: {size: "14pt", alignment: "center"}, characters: "Small centred line"},
+        {changedAttrs: big, characters: "\r"},
+        {changedAttrs: small, characters: "Another small one 16430"},
+        {changedAttrs: big, characters: "\r"},
+        {changedAttrs: {size: "18pt"}, characters: "(888) 809-2267"},
+        {changedAttrs: {size: "18pt"}, characters: "\r"},
+        {changedAttrs: big, characters: "\r"},
+        {changedAttrs: {size: "13pt"}, characters: "Dates line one"},
+        {changedAttrs: {size: "13pt"}, characters: "\r"},
+        {changedAttrs: {size: "13pt"}, characters: "Dates line two"},
+        {changedAttrs: big, characters: "\r"}
+      ]});
+    fw.selection[0].name = "breaks-mixed-align";
+    return fw.selection[0].textRuns ? fw.selection[0].textRuns.toSource().substr(0, 300) : "";
+  });
+  var fonts = [["Arial", true, "$.32 Arial bold"], ["Arial Bold", false, "Arial Bold face"], ["Times New Roman", true, "Times bold"],
+               ["Verdana", true, "Verdana bold"], ["Trebuchet MS", true, "Trebuchet bold"], ["Comic Sans MS", true, "Comic bold"]];
+  for (var i = 0; i < fonts.length; i++) {
+    var f = fonts[i], y = 20 + i * 50;
+    tryIt("font " + f[0] + (f[1] ? " bold" : ""), function () {
+      d.addNewText({left: 330, top: y, right: 600, bottom: y + 40}, true);
+      d.setTextRuns({initialAttrs: {face: f[0], size: "20pt", fillColor: "#003399", alignment: "left", bold: f[1]},
+                     textRuns: [{changedAttrs: {}, characters: f[2]}]});
+      fw.selection[0].name = "font-" + i;
+      var r = fw.selection[0].textRuns; return r ? r.initialAttrs.face + " bold " + r.initialAttrs.bold : "";
+    });
+  }
+  save(d, "text-breaks.png");
+})();
+
+// 3. Live effects under a see-through highlight and under a soft picture ------------------------------------------
+(function () {
+  var d = newDoc(420, 200);
+  for (var i = 0; i < 2; i++) {
+    var x = 30 + i * 200, y = 30;
+    d.addNewOval({left: x, top: y, right: x + 130, bottom: y + 130});
+    fw.selection[0].name = "piece-" + i;
+    setGrad(d, "fc_Linear", [cn("#000000", 0), cn("#666666", 1)], OPAQUE);
+    fx(d, "piece-" + i, [shadow(6, 4, "#00000099"), inglow(2, 3, i == 0 ? "#ffffff26" : "#666666")]);
+    if (i == 0) {
+      d.addNewOval({left: x + 10, top: y + 5, right: x + 120, bottom: y + 75});
+      fw.selection[0].name = "highlight";
+      setGrad(d, "fc_Linear", [cn("#ffffff", 0), cn("#ffffff", 1)], [on("#000000", 0), on("#00000000", 1)]);
+      tryIt("highlight opacity", function () { d.setOpacity(43); });
+    } else {
+      d.addNewOval({left: x + 30, top: y + 30, right: x + 100, bottom: y + 100}); d.setFillColor("#ffcc00");
+      tryIt("soft edge", function () { d.setFillEdgeMode("feather", 12); });
+      tryIt("to bitmap", function () { d.convertToBitmap(); });
+      fw.selection[0].name = "soft-picture";
+    }
+  }
+  save(d, "fx-overlay.png");
+})();
+
+// 4. Vector mask whose mask is a group of one path ------------------------------------------------------------
+(function () {
+  var d = newDoc(460, 240);
+  for (var i = 0; i < 2; i++) {
+    var x = 20 + i * 220;
+    tryIt("mask group-of-one-path " + i, function () {
+      rect(d, x, 20, x + 200, 220, "#cc3300", "masked-" + i);
+      setGrad(d, "fc_Linear", [cn("#cc3300", 0), cn("#ffcc00", 1)], OPAQUE);
+      var content = fw.selection[0];
+      d.addNewRectangle({left: x + 20, top: 40, right: x + 180, bottom: 200}, 24); d.setFillColor("#ffffff");
+      d.group("normal");
+      fw.selection[0].name = "mask-group";
+      var mask = fw.selection[0];
+      fw.selection = [mask, content];
+      d.group(i == 0 ? "mask to path" : "mask to image");
+      fw.selection[0].name = i == 0 ? "panel-path-mask" : "panel-image-mask";
+    });
+  }
+  save(d, "mask-group-path.png");
+})();
+
+try { var LF = OUT + "realworld-cases-log.txt"; Files.deleteFileIfExisting(LF); Files.createFile(LF, ".txt", "FWMX"); var fh = Files.open(LF, true); fh.write(log.join("\r\n")); fh.close(); } catch (x) {}
+if (typeof AG != "undefined" && AG.runner) AG.L("== realworld-cases\n" + log.join("\n")); else alert(log.join("\n"));

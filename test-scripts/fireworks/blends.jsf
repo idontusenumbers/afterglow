@@ -1,0 +1,81 @@
+// blends.jsf - Fireworks CS6: blend mode test files. Run with Commands > Run Script (or from make-test-files.jsf).
+// Writes to the chosen folder:
+//   blends            Tint, Erase, Inverse Color Dodge, Inverse Color Burn bars over a gradient
+//   group-blend       a group of Multiply and Difference members, once Normal and once set to Screen
+//   blend-all         every blend mode in the CS6 list: 5 colour bands over a gradient, with a label
+//   blend-burn-soft   Color Burn, Soft Light and Fuzzy Light bars over black, grey, white, blue and yellow
+// A script can't set Color Burn, Soft Light or Fuzzy Light (only the UI can). blend-all and blend-burn-soft stay
+// open with those bars still Normal: finish them with blend-ui-modes.jsf, as hand-steps.md says.
+if (typeof AG == "undefined" || !AG.ready) fw.runScript(fw.currentScriptDir + "/helpers.jsf");
+(function (A) {
+  var BACKDROP = [["#000000", 0], ["#ff3300", 0.33], ["#33ccff", 0.66], ["#ffffff", 1]];
+  // Sets a blend mode, trying the spellings Fireworks accepts; returns the one that worked or null.
+  function blend(d, mode) {
+    var tries = [mode.toLowerCase(), mode.toLowerCase().replace(/ /g, ""), mode, mode.replace(/ /g, "")];
+    for (var t = 0; t < tries.length; t++) { try { d.setBlendMode(tries[t]); return tries[t]; } catch (e) {} }
+    return null;
+  }
+
+  A.tryIt("blends", function () {
+    var d = A.newDoc(440, 230);
+    A.rect(d, 10, 10, 430, 220, "#ff0000", "backdrop-gradient"); A.gradient(d, BACKDROP);
+    var m = ["tint", "erase", "inverse color dodge", "inverse color burn"];
+    for (var i = 0; i < 4; i++) {
+      A.rect(d, 30, 20 + i * 50, 410, 60 + i * 50, "#80c040", "blend-" + m[i]);
+      A.L("  blend-" + m[i] + ": " + (blend(d, m[i]) || "FAILED"));
+    }
+    A.save(d, "blends");
+  });
+
+  A.tryIt("group-blend", function () {
+    var d = A.newDoc(440, 240);
+    A.rect(d, 10, 10, 430, 230, "#ff0000", "backdrop-gradient"); A.gradient(d, BACKDROP);
+    function grp(y, mode, name) {
+      var a = A.rect(d, 30, y, 220, y + 90, "#80c040", "member-multiply"); d.setBlendMode("multiply");
+      var b = A.rect(d, 160, y + 20, 410, y + 70, "#3060c0", "member-difference"); d.setBlendMode("difference");
+      fw.selection = [a, b]; d.group("normal"); fw.selection[0].name = name;
+      if (mode) A.tryIt("  " + name, function () { d.setBlendMode(mode); return fw.selection[0].blendMode; });
+    }
+    grp(20, null, "group-normal");
+    grp(130, "screen", "group-screen");
+    A.save(d, "group-blend");
+  });
+
+  A.tryIt("blend-all", function () {
+    var modes = ["Normal", "Average", "Dissolve", "Darken", "Multiply", "Color Burn", "Inverse Color Burn", "Soft Burn", "Linear Burn",
+      "Lighten", "Screen", "Color Dodge", "Inverse Color Dodge", "Soft Dodge", "Linear Dodge", "Overlay", "Soft Light", "Fuzzy Light",
+      "Hard Light", "Vivid Light", "Linear Light", "Pin Light", "Hard Mix", "Difference", "Exclusion", "Negation", "Hue", "Saturation",
+      "Color", "Luminosity", "Red", "Green", "Blue", "Reflect", "Glow", "Freeze", "Heat", "Additive", "Subtractive", "Subtract",
+      "Interpolation", "Stamp", "XOR", "Invert", "Tint", "Erase"];
+    var CW = 170, CH = 130, COLS = 6, rows = Math.ceil(modes.length / COLS);
+    var d = A.newDoc(COLS * CW + 20, rows * CH + 20), bands = ["#000000", "#808080", "#ffffff", "#c04020", "#3366cc"], bad = [];
+    for (var i = 0; i < modes.length; i++) {
+      var x = 20 + (i % COLS) * CW, y = 20 + Math.floor(i / COLS) * CH, m = modes[i], used = null;
+      A.rect(d, x, y, x + 150, y + 100, "#ff0000", "backdrop"); A.gradient(d, BACKDROP);
+      for (var b = 0; b < bands.length; b++) {
+        A.rect(d, x + 10, y + 10 + b * 16, x + 140, y + 24 + b * 16, bands[b], "blend-" + m.toLowerCase().replace(/ /g, "-"));
+        if (used) d.setBlendMode(used); else used = blend(d, m);
+      }
+      A.text(d, x, y + 102, 150, 16, m, "label", {size: "10pt"});
+      if (!used) bad.push(m);
+    }
+    A.save(d, "blend-all");
+    if (bad.length) A.hand("blend-all", "set " + bad.join(", ") + " with blend-ui-modes.jsf, then save");
+    return (modes.length - bad.length) + " of " + modes.length + " set by script";
+  });
+
+  A.tryIt("blend-burn-soft", function () {
+    var d = A.newDoc(560, 380);
+    try { d.setDocumentCanvasColor("#ffffff00"); } catch (e) { A.L("  transparent canvas: FAILED " + e); }
+    var back = [["#000000", "black"], ["#808080", "grey"], ["#ffffff", "white"], ["#3366cc", "blue"], ["#ffcc00", "yellow"]];
+    var modes = ["color-burn", "soft-light", "fuzzy-light"], colours = ["#c04020", "#808080", "#80c040"], unset = [];
+    for (var k = 0; k < 3; k++) {
+      var y = 20 + k * 120;
+      for (var b = 0; b < 5; b++) A.rect(d, 20 + b * 80, y, 100 + b * 80, y + 100, back[b][0], "backdrop-" + back[b][1]);
+      for (var c = 0; c < 3; c++) { A.rect(d, 30, y + 10 + c * 30, 540, y + 30 + c * 30, colours[c], "bar-" + modes[k]); if (!blend(d, modes[k].replace("-", " ")) && c == 0) unset.push("bar-" + modes[k]); }
+    }
+    A.save(d, "blend-burn-soft");
+    if (unset.length) A.hand("blend-burn-soft", "set the " + unset.join(", ") + " bars with blend-ui-modes.jsf, then save");
+  });
+})(AG);
+AG.finish("blends");

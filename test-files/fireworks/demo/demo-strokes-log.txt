@@ -1,0 +1,29 @@
+remove empty lines: ok (0 removed)
+  stroke line 3 px: ok (way 1)
+line 3 px: ok
+  stroke air brush stroke: ok (way 1)
+air brush stroke: ok
+  stroke charcoal stroke: ok (way 1)
+charcoal stroke: ok
+  stroke dashed stroke: ok (way 1)
+dashed stroke: ok
+  stroke dotted stroke: ok (way 1)
+dotted stroke: ok
+  stroke stroke inside: ok (way 1)
+  placement inside: ok (way 1)
+stroke inside: ok
+  stroke stroke centre: ok (way 1)
+  placement center: ok (way 1)
+stroke centre: ok
+  stroke stroke outside: ok (way 1)
+  placement outside: ok (way 1)
+stroke outside: ok
+  stroke text: ok (way 1)
+stroked text: ok
+  no anti-alias: ok (way 1)
+text without anti-aliasing: ok
+  stroke symbol art: ok (way 1)
+graphic symbol: ok
+  to bitmap: way 1 failed: TypeError: d.convertToBitmap is not a function
+  to bitmap: ok (way 2)
+bitmap: ok

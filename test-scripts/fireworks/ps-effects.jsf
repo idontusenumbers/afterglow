@@ -1,0 +1,83 @@
+// ps-effects.jsf - Fireworks CS6: Photoshop Live Effects test files. Run with Commands > Run Script (or from
+// make-test-files.jsf). Writes to the chosen folder:
+//   ps-effects   drop shadow, outer glow, bevel and stroke, one per rectangle
+//   ps-inner     bevel, inner shadow (size 10) and inner glow (size 15)
+//   ps-bevel     the bevel and emboss settings one at a time: size, soften, direction, technique, depth, angle,
+//                altitude, outer bevel, emboss, pillow emboss, and the default bevel on an ellipse and on text
+// Fireworks stores Photoshop Live Effects as one effect whose ten settings are '&'-separated strings. The strings
+// below are Fireworks CS6's defaults, read from a file made in the UI; a setting is switched on by its first field.
+if (typeof AG == "undefined" || !AG.ready) fw.runScript(fw.currentScriptDir + "/helpers.jsf");
+(function (A) {
+  var PS_ID = "{8eeadf50-9efe-11da-a7460800200c9a66}";
+  var DEFAULTS = {
+    dropShadow: "0&75.000000&0&120.000000&0.000000&5.000000&5.000000&0.000000&0&1&multiply&RGBColor;0.000000;0.000000;0.000000&2$$0.000000;0.000000;1$255.000000;255.000000;1",
+    innerShadow: "0&75.000000&0&-135.000000&0.000000&5.000000&5.000000&0.000000&0&0&multiply&RGBColor;0.000000;0.000000;0.000000&2$$0.000000;0.000000;1$255.000000;255.000000;1",
+    outerGlow: "0&0&screen&75.000000:0.000000:5.000000:0.000000:0.000000:50.000000&softMatte&RGBColor;255.000000;255.000000;189.996109&nogradient&2$$0.000000;0.000000;1$255.000000;255.000000;1&",
+    innerGlow: "0&0&screen&75.000000:0.000000:5.000000:0.000000:0.000000:50.000000&softMatte&RGBColor;255.000000;255.000000;189.996109&nogradient&2$$0.000000;0.000000;1$255.000000;255.000000;1&edgeGlow",
+    solidFill: "0&100.000000&normal&RGBColor;255.000000;0.000000;0.000000",
+    gradientFill: "0&0&1&100.000000&90.000000&100.000000&0.000000&0.000000&normal&linear&Two_Color,customStops,4096.000000$2$2,0$50$userStop$RGBColor;0.000000;0.000000;0.000000,4096$50$userStop$RGBColor;255.000000;255.000000;255.000000,100.000000$0$50,100.000000$4096$50",
+    patternFill: "0&1&100.000000&100.000000&0.000000&0.000000&normal&Bubbles&b7334da0-122f-11d4-8bb5-e27e45023b5f",
+    bevelEmboss: "0&0&0&0&0&75.000000&75.000000&120.000000&30.000000&100.000000&5.000000&0.000000&screen&RGBColor;255.000000;255.000000;255.000000&multiply&RGBColor;0.000000;0.000000;0.000000&softMatte&innerBevel&stampIn&2$$0.000000;0.000000;1$255.000000;255.000000;1&noshape&notexture",
+    stroke: "0&100.000000&3.000000&normal&RGBColor;255.000000;0.000000;0.000000&outsetFrame&solidColor&",
+    satin: "0&0&1&50.000000&19.000000&11.000000&14.000000&multiply&RGBColor;0.000000;0.000000;0.000000&9$$0.000000;0.000000;1$32.000000;7.000000;1$64.000000;38.000000;1$96.000000;101.000000;1$128.000000;166.000000;1$159.000000;209.000000;1$191.000000;235.000000;1$223.000000;248.000000;1$255.000000;255.000000;1"
+  };
+  // Applies Photoshop Live Effects to e. on = {settingName: {fieldIndex: value, ...}}; field 0 (on) is set for you.
+  // Numbers are written with six decimals, as Fireworks does.
+  function psEffects(d, e, on) {
+    var fx = {EffectMoaID: PS_ID, EffectIsVisible: true, category: "UNUSED", name: "Photoshop Live Effects",
+              TopLeft: Math.round(e.left - 1) + " " + Math.round(e.top - 1),
+              BottomRight: Math.round(e.left + e.width + 1) + " " + Math.round(e.top + e.height + 1)};
+    for (var k in DEFAULTS) {
+      var p = DEFAULTS[k].split("&");
+      if (on[k]) { p[0] = "1"; for (var i in on[k]) p[i] = typeof on[k][i] == "number" ? on[k][i].toFixed(6) : on[k][i]; }
+      fx[k] = p.join("&");
+    }
+    fw.selection = [e];
+    d.applyEffects({category: "UNUSED", name: "UNUSED", effects: [fx]});
+    var got = fw.selection[0].effectList.effects[0];
+    return got.EffectMoaID == PS_ID ? "applied" : "got " + got.EffectMoaID;
+  }
+
+  A.tryIt("ps-effects", function () {
+    var d = A.newDoc(480, 140);
+    var cells = [["ps-drop-shadow", {dropShadow: {}}], ["ps-glow", {outerGlow: {}}], ["ps-bevel", {bevelEmboss: {}}], ["ps-stroke", {stroke: {}}]];
+    for (var i = 0; i < 4; i++) {
+      var e = A.rect(d, 20 + i * 115, 30, 100 + i * 115, 110, "#3366cc", cells[i][0]);
+      A.tryIt("  " + cells[i][0], function () { return psEffects(d, e, cells[i][1]); });
+    }
+    A.save(d, "ps-effects");
+  });
+
+  A.tryIt("ps-inner", function () {
+    var d = A.newDoc(560, 200);
+    var cells = [["ps-bevel", "#cc6633", {bevelEmboss: {}}], ["ps-inner-shadow", "#33aa66", {innerShadow: {6: 10}}],
+                 ["ps-inner-glow", "#3366cc", {innerGlow: {3: "75.000000:0.000000:15.000000:0.000000:0.000000:50.000000"}}]];
+    for (var i = 0; i < 3; i++) {
+      var e = A.rect(d, 30 + i * 180, 40, 170 + i * 180, 160, cells[i][1], cells[i][0]);
+      A.tryIt("  " + cells[i][0], function () { return psEffects(d, e, cells[i][2]); });
+    }
+    A.save(d, "ps-inner");
+  });
+
+  // bevelEmboss fields: 7 angle, 8 altitude, 9 depth, 10 size, 11 soften, 16 technique, 17 style, 18 direction
+  A.tryIt("ps-bevel", function () {
+    var d = A.newDoc(630, 510);
+    var cells = [["inner-smooth-d100-up-s5-soft0", {}], ["size12", {10: 12}], ["soften4", {11: 4}], ["direction-down", {18: "stampOut"}],
+                 ["chisel-hard", {16: "preciseMatte"}], ["chisel-soft", {16: "slopeLimitMatte"}], ["depth300", {9: 300}],
+                 ["angle45", {7: 45}], ["altitude60", {8: 60}], ["outer-bevel-smooth-s8", {17: "outerBevel", 10: 8}],
+                 ["emboss-smooth-s8", {17: "emboss", 10: 8}], ["pillow-emboss-smooth-s8", {17: "pillowEmboss", 10: 8}],
+                 ["ellipse-inner-smooth-s5", {}], ["text-inner-smooth-s5", {}]];
+    for (var i = 0; i < cells.length; i++) {
+      var x = 30 + (i % 4) * 150, y = 30 + Math.floor(i / 4) * 120, e;
+      if (i == 13) e = A.text(d, x, y + 10, 160, 60, "Bevel", cells[i][0], {size: "48pt", fillColor: "#3366cc", bold: true});
+      else {
+        var r = {left: x, top: y, right: x + 120, bottom: y + 90};
+        if (i == 12) A.oval(d, r); else d.addNewRectangle(r, 0);
+        A.fill(d, "#3366cc"); A.noStroke(d); e = fw.selection[0]; e.name = cells[i][0];
+      }
+      A.tryIt("  " + cells[i][0], function () { return psEffects(d, e, {bevelEmboss: cells[i][1]}); });
+    }
+    A.save(d, "ps-bevel");
+  });
+})(AG);
+AG.finish("ps-effects");

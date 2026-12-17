@@ -1,0 +1,84 @@
+rename layer 1: ok
+sky: ok
+layer Fireworks: ok
+bursts: ok
+layer Title: ok
+title: ok
+layer Shapes: ok
+rectangle: ok
+rounded rectangle: ok
+ellipse: ok
+line: FAILED -2147221503
+stroke inside: FAILED -2147221503
+stroke centre: FAILED -2147221503
+stroke outside: FAILED -2147221503
+dashed stroke: FAILED -2147221503
+dotted stroke: FAILED -2147221503
+soft stroke line: FAILED -2147221503
+natural stroke line: FAILED -2147221503
+layer Fills: ok
+linear gradient: ok
+radial gradient: ok
+cone gradient: ok
+see-through gradient: ok
+ripples gradient: ok
+texture fill: ok
+contour gradient: ok
+pattern fill placeholder: ok
+feathered edge: ok
+layer Effects: ok
+effect drop shadow: ok
+effect inner shadow: ok
+effect glow: ok
+effect inner glow: ok
+effect inner bevel: ok
+effect raised emboss: ok
+effect gaussian blur: ok
+effect hue/saturation: ok
+effect shadow + glow: ok
+layer Blend: ok
+backdrop: ok
+blend opacity 50%: ok
+blend multiply: ok
+blend screen: ok
+blend overlay: ok
+blend difference: ok
+blend tint (Fireworks only): ok
+blend erase (Fireworks only): ok
+layer Masks: ok
+vector mask: ok
+bitmap (greyscale) mask: ok
+layer Text: ok
+wrapped paragraph: ok
+centred bold: ok
+mixed styles: ok
+stroked text: FAILED -2147221503
+text on path: ok
+vertical text: ok
+  no anti-alias: FAILED -2147221503
+no anti-alias text: ok
+fonts card: ok
+font installed: ok
+font added: ok (DejaVuSerif)
+font missing: ok (MyriadPro-Regular)
+layer Symbols: ok
+symbols card: ok
+graphic symbol: FAILED -2147221503
+button symbol: ok
+bitmap: FAILED TypeError: d.convertToBitmap is not a function
+  hide layer: ok (way 3)
+hidden layer: ok
+  slice/hotspot methods: 
+insert slice: FAILED TypeError: d.addNewSlice is not a function
+slice around the button: FAILED draw the slice by hand
+insert hotspot: FAILED -2147216337
+hotspot: FAILED draw the hotspot by hand
+add page: ok (way 1)
+page 2 size: ok
+page 2 name: ok
+go to state 1: ok (way 1)
+go to state 2: ok (way 1)
+go to state 3: ok (way 1)
+states: ok (3 states)
+back to page 1: ok
+save: ok

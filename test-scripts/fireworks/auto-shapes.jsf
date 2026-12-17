@@ -1,0 +1,43 @@
+// auto-shapes.jsf - Fireworks CS6: finishes auto-shapes.png. Auto Shapes can't be made by a script, so they are
+// drawn by hand first (see hand-steps.md): a new 800 x 760 document with one of each Auto Shape tool in a grid.
+// Run this twice on that document:
+//   1st run  grows the canvas to 1500 px high, gives every shape a grey fill (none on open shapes) and a 2 px blue
+//            stroke, and puts a copy of each 740 px lower. Then drag a handle on each copy.
+//   2nd run  (copies found) names every shape auto-<shape>, the copies auto-<shape>-edited, and saves
+//            auto-shapes.png in a folder you choose.
+var d = fw.getDocumentDOM(), log = [];
+function all() { var r = [], e = d.frames[0].layers[d.currentLayerNum].elements; for (var i = 0; i < e.length; i++) r.push(e[i]); return r; }
+function shapeName(e) { try { return e.customData.shapeName || "?"; } catch (x) { return "?"; } }
+function isOpen(e) { return /arrowtool|connector|measure|spiral/i.test(shapeName(e) + " " + e.name); }
+var list = all(), copies = 0;
+for (var i = 0; i < list.length; i++) if (list[i].top > 700) copies++;
+if (!copies) {
+  try { d.setDocumentCanvasSize({left: 0, top: 0, right: 800, bottom: 1500}); } catch (x) { log.push("canvas FAILED " + x); }
+  var hard = null; try { var bs = d.brushes; for (var i = 0; i < bs.length; i++) if (bs[i].category == "bc_Basic" && bs[i].name == "bn_Hard Line") hard = eval("(" + bs[i].toSource() + ")"); hard.diameter = 2; } catch (x) { log.push("stroke preset FAILED " + x); }
+  for (var i = 0; i < list.length; i++) {
+    fw.selection = [list[i]];
+    try { d.setFillColor(isOpen(list[i]) ? null : "#dddddd"); if (hard) d.setBrushNColor(hard, "#0044aa"); } catch (x) { log.push(shapeName(list[i]) + " style FAILED " + x); }
+  }
+  for (var i = 0; i < list.length; i++) {
+    fw.selection = [list[i]];
+    try { d.cloneSelection(); d.moveSelectionBy({x: 0, y: 740}, false, false); } catch (x) { log.push(shapeName(list[i]) + " copy FAILED " + x); }
+  }
+  fw.selection = [];
+  alert("auto-shapes, first run: " + list.length + " shapes styled and copied.\n" + log.join("\n") + "\nNow drag one handle on each copy in the lower half, then run this again.");
+} else {
+  for (var i = 0; i < list.length; i++) {
+    var e = list[i], sn = shapeName(e);
+    try { e.name = "auto-" + sn + (e.top > 700 ? "-edited" : ""); } catch (x) { log.push("name FAILED " + x); }
+    var cd = e.customData, ks = [];
+    try { for (var k in cd) if (typeof cd[k] != "object") ks.push(k + "=" + cd[k]); } catch (x) {}
+    log.push(e.name + " " + Math.round(e.left) + "," + Math.round(e.top) + " {" + ks.join(", ") + "}");
+  }
+  var OUT = fw.browseForFolderURL("Folder to save auto-shapes.png in");
+  if (OUT) {
+    if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+    fw.selection = [];
+    try { fw.saveDocument(d, OUT + "auto-shapes.png"); log.push("saved"); } catch (x) { log.push("save FAILED " + x); }
+    try { var LF = OUT + "auto-shapes-log.txt"; Files.deleteFileIfExisting(LF); Files.createFile(LF, ".txt", "FWMX"); var fh = Files.open(LF, true); fh.write(log.join("\r\n")); fh.close(); } catch (x) {}
+  }
+  alert("auto-shapes, second run: " + list.length + " shapes named.\n" + log[log.length - 1]);
+}

@@ -1,0 +1,18 @@
+// anim-symbol-frames.jsf - Fireworks CS6: exports each frame of anim-symbol.png as a plain PNG, for measuring how
+// Fireworks draws an animation symbol. Asks for the folder that holds anim-symbol.png and writes
+// anim-symbol-frames/anim-symbol-frame1..N.png inside it. (Switching the current frame works; deleting the other
+// frames breaks the symbol.)
+var DIR = fw.browseForFolderURL("Folder that holds anim-symbol.png"); if (!DIR) throw "No folder chosen"; if (DIR.charAt(DIR.length - 1) != "/") DIR += "/";
+var OUT = DIR + "anim-symbol-frames/", log = [];
+try { if (!Files.exists(OUT)) Files.createDirectory(OUT); } catch (e) {}
+var d = fw.openDocument(DIR + "anim-symbol.png", false), n = d.frames.length;
+for (var i = 0; i < n; i++) {
+  try {
+    d.currentFrameNum = i;
+    if (d.currentFrameNum != i) fw.getDocumentDOM().setCurrentFrame(i);
+    fw.exportDocumentAs(d, OUT + "anim-symbol-frame" + (i + 1) + ".png", {exportFormat: "PNG", colorMode: "32 bit"});
+    log.push("frame " + (i + 1) + ": ok");
+  } catch (e) { log.push("frame " + (i + 1) + ": FAILED " + e); }
+}
+fw.closeDocument(d, false);
+alert("anim-symbol-frames: " + n + " frames\n" + log.join("\n"));

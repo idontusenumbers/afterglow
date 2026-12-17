@@ -1,0 +1,18 @@
+// resave.jsf - Fireworks CS6: re-saves old Fireworks PNGs so every object gets its own cached picture (older
+// versions saved fewer). Asks for a folder of copies (never the originals) and a folder for the results.
+var IN = fw.browseForFolderURL("Folder holding COPIES of the Fireworks PNGs to re-save"); if (!IN) throw "No folder chosen"; if (IN.charAt(IN.length - 1) != "/") IN += "/";
+var OUT = fw.browseForFolderURL("Folder to save the re-saved files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+if (OUT == IN) throw "Pick a different folder for the results";
+var list = Files.enumFiles(IN), done = 0, log = [];
+for (var i = 0; i < list.length; i++) {
+  var f = list[i]; if (!/\.png$/i.test(f)) continue;
+  var name = f.substring(f.lastIndexOf("/") + 1);
+  try {
+    var d = fw.openDocument(f, false, true);
+    if (!d) d = fw.getDocumentDOM();
+    fw.saveDocument(d, OUT + name);
+    fw.closeDocument(d, false);
+    done++; log.push(name + ": ok");
+  } catch (e) { log.push(name + ": FAILED " + e); }
+}
+alert("resave: " + done + " saved\n" + log.join("\n"));

@@ -1,0 +1,49 @@
+// grad-radial.jsf - Fireworks CS6: sets up grad-radial (off-centre radial gradients) and LEAVES IT OPEN.
+// Fireworks scripting can't move a radial's start handle, so the handles are dragged by hand afterwards.
+// Each cell has small black "target" squares on the layer "Drag targets" showing where to drag a handle.
+// Run in Fireworks CS6: Commands > Run Script. Then follow the steps in the alert.
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+function rect(d, l, t, r, b, c, n) { d.addNewRectangle({left: l, top: t, right: r, bottom: b}, 0); d.setFillColor(c); fw.selection[0].name = n; return fw.selection[0]; }
+function cn(c, p) { return {color: c, isOpacityNode: false, position: p}; }
+function on(a, p) { return {color: a, isOpacityNode: true, position: p}; }
+var OPAQUE = [on("#000000", 0), on("#000000", 1)];
+
+fw.createDocument();
+var d = fw.getDocumentDOM();
+d.setDocumentCanvasSize({left: 0, top: 0, right: 640, bottom: 180});
+d.setDocumentCanvasColor("#ffffff");
+for (var k = 0; k < 9; k++) rect(d, 0, k * 20, 640, k * 20 + 10, "#dde4ee", "stripe-" + k);
+var cells = [
+  // name, colour nodes, opacity nodes, [target x, y] relative to the cell's top-left (cell is 120 x 120 at y 30)
+  ["1-centre-up-left", [cn("#ffffff", 0), cn("#3366cc", 1)], OPAQUE, [30, 30]],
+  ["2-fade-centre-down-right", [cn("#ffcc00", 0), cn("#e02020", 1)], [on("#000000", 0), on("#00000000", 1)], [85, 90]],
+  ["3-short-radius", [cn("#20a040", 0), cn("#ffffff", 0.5), cn("#203080", 1)], OPAQUE, [80, 60]],
+  ["4-centre-outside", [cn("#ffffff", 0), cn("#333333", 1)], OPAQUE, [-10, -10]]
+];
+var targets = [];
+for (var i = 0; i < cells.length; i++) {
+  var c = cells[i], x = 20 + i * 155, y = 30;
+  rect(d, x, y, x + 120, y + 120, "#ff0000", c[0]);
+  // Setting a radial straight away can fail; making it linear first and then switching the category works.
+  var ok = tryIt("gradient " + c[0], function () {
+    var f = fw.selection[0].pathAttributes.fill;
+    f.category = "fc_Linear"; f.gradient = {nodes: c[1], opacityNodes: c[2]}; d.setFill(f);
+    var g = fw.selection[0].pathAttributes.fill; g.category = "fc_Radial"; d.setFill(g);
+    if (fw.selection[0].pathAttributes.fill.category != "fc_Radial") throw "still " + fw.selection[0].pathAttributes.fill.category;
+    return "radial";
+  });
+  if (!ok) tryIt("gradient " + c[0] + ", second way", function () {
+    var f = fw.selection[0].pathAttributes.fill;
+    f.category = "fc_Radial"; f.gradient = {nodes: c[1], opacityNodes: c[2]}; d.setFill(f, false);
+    return fw.selection[0].pathAttributes.fill.category;
+  });
+  targets.push([x + c[3][0], y + c[3][1], c[0]]);
+}
+tryIt("targets layer", function () {
+  d.addNewLayer("Drag targets", false);
+  for (var t = 0; t < targets.length; t++) rect(d, targets[t][0] - 2, targets[t][1] - 2, targets[t][0] + 2, targets[t][1] + 2, "#000000", "target-" + targets[t][2]);
+});
+d.selectNone();
+alert(log.join("\n") + "\n\nNow drag the gradient handles onto the black target squares, delete the layer 'Drag targets', and save as grad-radial.png with the other test files");

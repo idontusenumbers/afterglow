@@ -1,0 +1,240 @@
+// brushes.jsf - Fireworks CS6: stroke test files. Run with Commands > Run Script (or from make-test-files.jsf).
+// Writes to the chosen folder:
+//   brush-tips          Basic Soft Rounded lines with each tip shape, aspect, angle and edge softness
+//   textured-brushes    Charcoal Soft, Crayon Basic, Air Brush Textured, Calligraphy Basic at 4, 12, 24 px
+//   stroke-placement    rectangles, ellipses, stars, text and an open path, stroked inside / centre / outside
+//   soft-strokes        8 px strokes with softness 0, 50, 100 at each placement, on rectangles and ellipses
+//   strokes             every CS6 stroke preset at its own size, 1, 4 and 12 px, plus a diagonal
+//   strokes-pressure    every preset at 12 px with pressure rising, pressure falling and velocity rising
+//   brush-params        one natural-brush setting varied per row, on Air Brush Basic at 12 px
+//   path-scrubber       a Watercolor Heavy stroke with pressure that varies along the path
+// Each object is named after what it tests. Brushes are copies of Fireworks' own presets, so no stroke has to be
+// set up by hand first.
+if (typeof AG == "undefined" || !AG.ready) fw.runScript(fw.currentScriptDir + "/helpers.jsf");
+(function (A) {
+  var BLUE = "#204080";
+
+  // brush-tips (names: tip-<shape>-a<aspect>[-ang<angle>][-e<softness>])
+  A.tryIt("brush-tips", function () {
+    var v = [["round-a100-e0", "circle", 100, 0, 0], ["round-a100-e50", "circle", 100, 0, 50],
+             ["square-a100-e0", "square", 100, 0, 0], ["square-a100-e50", "square", 100, 0, 50],
+             ["round-a50-ang0", "circle", 50, 0, 0], ["round-a50-ang45", "circle", 50, 45, 0],
+             ["round-a20-ang0", "circle", 20, 0, 0], ["round-a20-ang45", "circle", 20, 45, 0],
+             ["square-a20-ang45", "square", 20, 45, 0], ["square-a50-ang45-e50", "square", 50, 45, 50]];
+    var d = A.newDoc(440, v.length * 34 + 10);
+    for (var i = 0; i < v.length; i++) {
+      var y = 22 + i * 34;
+      d.addNewLine({x: 30, y: y + 6}, {x: 410, y: y - 6});
+      fw.selection[0].name = "tip-" + v[i][0];
+      A.tryIt("  tip-" + v[i][0], function () {
+        return A.stroke(d, "bc_Basic", "bn_Soft Rounded", BLUE, {diameter: 16, shape: v[i][1], aspect: v[i][2], angle: v[i][3], softness: v[i][4], antiAliased: true});
+      });
+    }
+    A.save(d, "brush-tips");
+  });
+
+  // textured-brushes (names: brush-<kind>-<size>)
+  A.tryIt("textured-brushes", function () {
+    var b = [["charcoal", "bc_Charcoal", "bn_Soft"], ["crayon", "bc_Crayon", "bn_Basic"], ["airbrush", "bc_Air Brush", "bn_Textured"], ["calligraphy", "bc_Calligraphy", "bn_Basic"]];
+    var s = [4, 12, 24];
+    var d = A.newDoc(440, b.length * s.length * 34 + 10);
+    for (var i = 0; i < b.length; i++) for (var j = 0; j < s.length; j++) {
+      var y = 22 + (i * s.length + j) * 34;
+      d.addNewLine({x: 30, y: y}, {x: 410, y: y});
+      fw.selection[0].name = "brush-" + b[i][0] + "-" + s[j];
+      A.tryIt("  brush-" + b[i][0] + "-" + s[j], function () { return A.stroke(d, b[i][1], b[i][2], BLUE, {diameter: s[j]}); });
+    }
+    A.save(d, "textured-brushes");
+  });
+
+  // stroke-placement (names: <shape>-<width or tip>-<placement>, text-<placement>, open-<placement>)
+  A.tryIt("stroke-placement", function () {
+    var CW = 150, CH = 110, LX = 110, rows = 13, PL = ["inside", "center", "outside"], COL = "#0044aa";
+    var d = A.newDoc(LX + 3 * CW, 30 + rows * CH);
+    function label(x, y, s) { A.text(d, x, y, -1, 14, s, "label", {size: "10pt"}); A.noStroke(d); }
+    function poly(pts, closed) {
+      d.addNewSinglePointPath(pts[0], pts[0], pts[0], true);
+      for (var k = 1; k < pts.length; k++) d.appendPointToPath(0, k, pts[k], pts[k], pts[k]);
+      if (closed) fw.selection[0].contours[0].isClosed = true;
+    }
+    function star(cx, cy, ro, ri) {
+      var pts = [];
+      for (var k = 0; k < 10; k++) { var a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? ri : ro; pts.push({x: cx + r * Math.cos(a), y: cy + r * Math.sin(a)}); }
+      poly(pts, true);
+    }
+    function stroke(w, place, tip) {
+      var x = {diameter: w, shape: "circle", aspect: 100, angle: 0, softness: 0, antiAliased: true};
+      for (var k in tip) x[k] = tip[k];
+      return A.stroke(d, "bc_Basic", "bn_Hard Line", COL, x, place);
+    }
+    for (var c = 0; c < 3; c++) label(LX + c * CW + 40, 6, PL[c]);
+    var row = 0;
+    function rowY() { return 30 + row * CH; }
+    var shapes = ["rect", "ellipse", "star"], widths = [1, 4, 12];
+    for (var s = 0; s < 3; s++) for (var wi = 0; wi < 3; wi++) {
+      var y = rowY(); label(4, y + 45, shapes[s] + " " + widths[wi] + "px");
+      for (var c = 0; c < 3; c++) {
+        var x = LX + c * CW + 35;
+        A.tryIt("  " + shapes[s] + "-" + widths[wi] + "-" + PL[c], function () {
+          if (s == 0) d.addNewRectangle({left: x, top: y + 20, right: x + 80, bottom: y + 90}, 0);
+          else if (s == 1) A.oval(d, {left: x, top: y + 20, right: x + 80, bottom: y + 90});
+          else star(x + 40, y + 57, 40, 17);
+          A.fill(d, "#dddddd");
+          fw.selection[0].name = shapes[s] + "-" + widths[wi] + "-" + PL[c];
+          return stroke(widths[wi], PL[c], {});
+        });
+      }
+      row++;
+    }
+    var tips = [["tip oval 12", "oval12", {aspect: 30, angle: 45}], ["soft edge 12", "soft12", {softness: 50}]];
+    for (var t = 0; t < 2; t++) {
+      var y = rowY(); label(4, y + 45, tips[t][0]);
+      for (var c = 0; c < 3; c++) {
+        var x = LX + c * CW + 35;
+        A.tryIt("  rect-" + tips[t][1] + "-" + PL[c], function () {
+          d.addNewRectangle({left: x, top: y + 20, right: x + 80, bottom: y + 90}, 0); A.fill(d, "#dddddd");
+          fw.selection[0].name = "rect-" + tips[t][1] + "-" + PL[c];
+          return stroke(12, PL[c], tips[t][2]);
+        });
+      }
+      row++;
+    }
+    var y = rowY(); label(4, y + 45, "text 36pt 2px");
+    for (var c = 0; c < 3; c++) {
+      var x = LX + c * CW + 30;
+      A.tryIt("  text-" + PL[c], function () {
+        A.text(d, x, y + 30, 100, 50, "Ag", "text-" + PL[c], {size: "36pt", fillColor: "#dddddd"});
+        return stroke(2, PL[c], {});
+      });
+    }
+    row++;
+    var y = rowY(); label(4, y + 45, "open path 8px");
+    for (var c = 0; c < 3; c++) {
+      var x = LX + c * CW + 25;
+      A.tryIt("  open-" + PL[c], function () {
+        poly([{x: x, y: y + 85}, {x: x + 45, y: y + 25}, {x: x + 100, y: y + 75}], false);
+        try { d.setFillColor(null); } catch (e) {}
+        fw.selection[0].name = "open-" + PL[c];
+        return stroke(8, PL[c], {});
+      });
+    }
+    A.save(d, "stroke-placement");
+  });
+
+  // soft-strokes (names: <rect|ellipse>-soft<0|50|100>-<placement>)
+  A.tryIt("soft-strokes", function () {
+    var d = A.newDoc(480, 750);
+    var pl = ["inside", "center", "outside"], soft = [0, 50, 100], kinds = ["rect", "ellipse"], row = 0;
+    for (var k = 0; k < 2; k++) for (var s = 0; s < 3; s++) {
+      for (var p = 0; p < 3; p++) {
+        var x = 30 + p * 150, y = 30 + row * 120, n = kinds[k] + "-soft" + soft[s] + "-" + pl[p];
+        var r = {left: x, top: y, right: x + 120, bottom: y + 90};
+        if (k == 1) A.oval(d, r); else d.addNewRectangle(r, 0);
+        A.fill(d, "#3366cc"); fw.selection[0].name = n;
+        A.tryIt("  " + n, function () { return A.stroke(d, "bc_Basic", "bn_Hard Line", "#000000", {diameter: 8, softness: soft[s], aspect: 100, angle: 0}, pl[p]); });
+      }
+      row++;
+    }
+    A.save(d, "soft-strokes");
+  });
+
+  // strokes and strokes-pressure: every preset Fireworks lists (names: stroke-<category>-<name>-<size>)
+  // dom.brushes can only be read on a new, unsaved document (it fails on one just saved), so a scratch
+  // document is opened to read them.
+  var presets = [];
+  A.tryIt("read presets", function () { var s = A.newDoc(10, 10); presets = A.presets(); fw.closeDocument(s, false); return presets.length; });
+  function nm(b) { return (b.category.replace(/^bc_/, "") + "-" + b.name.replace(/^bn_/, "")).replace(/ /g, "_"); }
+  function line(d, x1, y1, x2, y2, b, extra, name) {
+    d.addNewLine({x: x1, y: y1}, {x: x2, y: y2});
+    fw.selection[0].name = name;
+    A.strokeWith(d, b, BLUE, extra);
+    return fw.selection[0];
+  }
+  A.tryIt("strokes", function () {
+    var d = A.newDoc(1000, presets.length * 32 + 40), bad = 0;
+    for (var i = 0; i < presets.length; i++) {
+      var b = presets[i], y = 36 + i * 32, n = nm(b);
+      var cols = [[20, null, "def" + b.diameter], [240, 1, "1"], [420, 4, "4"], [600, 12, "12"]];
+      for (var c = 0; c < cols.length; c++) {
+        try {
+          var e = line(d, cols[c][0], y, cols[c][0] + 160, y, b, cols[c][1] ? {diameter: cols[c][1]} : {}, "stroke-" + n + "-" + cols[c][2]);
+          var got = e.pathAttributes.brush;
+          if (!got || got.name != b.name) { bad++; A.L("  " + e.name + " FAILED: got " + (got ? got.name : null)); }
+        } catch (x) { bad++; A.L("  stroke-" + n + "-" + cols[c][2] + ": FAILED " + x); }
+      }
+      try { line(d, 800, y + 10, 980, y - 14, b, {}, "stroke-" + n + "-diag"); } catch (x) { bad++; A.L("  stroke-" + n + "-diag: FAILED " + x); }
+    }
+    A.save(d, "strokes");
+    return presets.length + " presets, " + bad + " wrong";
+  });
+  A.tryIt("strokes-pressure", function () {
+    var d = A.newDoc(760, presets.length * 32 + 40);
+    for (var i = 0; i < presets.length; i++) {
+      var b = presets[i], y = 36 + i * 32, n = nm(b);
+      var cols = [[20, [0.1, 1], [0, 0], "pressure-up"], [270, [1, 0.1], [0, 0], "pressure-down"], [520, [1, 1], [0, 1], "velocity-up"]];
+      for (var c = 0; c < cols.length; c++) {
+        A.tryIt("  pressure-" + n + "-" + cols[c][3], function () {
+          var e = line(d, cols[c][0], y, cols[c][0] + 220, y, b, {diameter: 12}, "pressure-" + n + "-" + cols[c][3]);
+          var nodes = e.contours[0].nodes;
+          for (var k = 0; k < nodes.length && k < 2; k++) {
+            var di = nodes[k].dynamicInfo;
+            if (di && di.length) { di[0].pressure = cols[c][1][k]; di[0].velocity = cols[c][2][k]; }
+            else nodes[k].dynamicInfo = [{pressure: cols[c][1][k], velocity: cols[c][2][k], duration: 0}];
+          }
+        });
+      }
+    }
+    A.save(d, "strokes-pressure");
+  });
+
+  // brush-params (names: bp-<property>-<value>, and -diag)
+  A.tryIt("brush-params", function () {
+    // neutral start: hard round 12 px tip, full ink, no texture, no sensitivity, one tip
+    var neutral = {diameter: 12, softness: 0, concentration: 100, flowRate: 0, textureBlend: 0, textureEdge: 0, tipCount: 1, tipSpacing: 0, blackness: 0};
+    var tests = [
+      ["softness", [0, 25, 50, 75, 100]], ["concentration", [100, 80, 60, 40, 20]], ["flowRate", [0, 25, 50, 75, 100]],
+      ["textureBlend", [0, 25, 50, 75, 100]], ["textureEdge", [0, 25, 50, 75, 100]], ["blackness", [0, 25, 50, 75, 100]],
+      ["tipCount", [1, 2, 3, 4, 6]], ["tipSpacing", [0, 10, 25, 50, 100]], ["spacing", [10, 50, 100, 200, 400]], ["minSize", [0, 25, 50, 75, 100]]];
+    var rows = 0; for (var t = 0; t < tests.length; t++) rows += tests[t][1].length;
+    var d = A.newDoc(520, rows * 40 + 40), y = 40;
+    var base = A.preset("bc_Air Brush", "bn_Basic");   // after newDoc: dom.brushes fails on a saved document
+    for (var t = 0; t < tests.length; t++) for (var k = 0; k < tests[t][1].length; k++) {
+      var p = tests[t][0], v = tests[t][1][k];
+      A.tryIt("  bp-" + p + "-" + v, function () {
+        var x = {}; for (var q in neutral) x[q] = neutral[q];
+        if (p == "tipCount") { x.tipCount = v; x.tipSpacing = 50; }
+        else if (p == "tipSpacing") { x.tipCount = 3; x.tipSpacing = v; }
+        else x[p] = v;
+        d.addNewLine({x: 20, y: y}, {x: 300, y: y}); fw.selection[0].name = "bp-" + p + "-" + v; A.strokeWith(d, base, BLUE, x);
+        try { var s = fw.selection[0].pathAttributes.brush; s.sensitivity = []; d.setBrush(s); } catch (e) {}
+        d.addNewLine({x: 340, y: y + 12}, {x: 500, y: y - 12}); fw.selection[0].name = "bp-" + p + "-" + v + "-diag"; A.strokeWith(d, base, BLUE, x);
+        try { var s2 = fw.selection[0].pathAttributes.brush; s2.sensitivity = []; d.setBrush(s2); } catch (e) {}
+        var rb = fw.selection[0].pathAttributes.brush;
+        return "reads " + (p == "tipSpacing" ? rb.tipSpacing + ", " + rb.tipCount + " tips" : rb[p]);
+      });
+      y += 40;
+    }
+    A.save(d, "brush-params");
+  });
+
+  // path-scrubber: the original was drawn with the Path Scrubber tool. Here the pressure profile is set on the
+  // path's points instead, which stores the same kind of record (pressure and velocity per point).
+  A.tryIt("path-scrubber", function () {
+    var d = A.newDoc(440, 120), n = 9, pts = [];
+    for (var i = 0; i < n; i++) pts.push({x: 20 + i * 50, y: 60});
+    d.addNewSinglePointPath(pts[0], pts[0], pts[0], false);
+    for (var i = 1; i < n; i++) d.appendPointToPath(0, i, pts[i], pts[i], pts[i]);
+    var e = fw.selection[0]; e.name = "scrubbed-stroke";
+    var how = A.stroke(d, "bc_Watercolor", "bn_Heavy", BLUE, {diameter: 24});
+    var nodes = e.contours[0].nodes, got = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var p = 0.5 + 0.5 * Math.sin(i * Math.PI / 4), v = 0.125 + 0.4 * i / (n - 1);
+      var di = nodes[i].dynamicInfo;
+      if (di && di.length) { di[0].pressure = p; di[0].velocity = v; } else nodes[i].dynamicInfo = [{pressure: p, velocity: v, duration: 0}];
+      got.push(Math.round(e.contours[0].nodes[i].dynamicInfo[0].pressure * 100) / 100);
+    }
+    A.save(d, "path-scrubber");
+    return how + ", pressures " + got.join(" ");
+  });
+})(AG);
+AG.finish("brushes");

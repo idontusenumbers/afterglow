@@ -1,0 +1,75 @@
+// make-test-files.jsf - Fireworks CS6: builds the converter's test files (test-files/fireworks/generated/) in one go.
+// Run with Commands > Run Script and pick this file. It asks which groups to make and for one folder to save
+// them in, runs each group's script from this folder, and writes make-test-files-log.txt there.
+// Each group script also runs on its own. Some files need steps by hand afterwards: the summary lists them, and
+// hand-steps.md says how. Not run from here: demo.jsf (the README picture), grad-radial.jsf and auto-shapes.jsf
+// (hand steps first), and the follow-up scripts named in hand-steps.md.
+var GROUPS = [
+  ["bevels-blend-modes-text-wrap", "bevels, blend-modes, text-wrap"],
+  ["feature-audit", "blend-photoshop-modes, brush-types, gradient-types, masks-early, nine-slice-early, text-paragraph, textpath-modes-early"],
+  ["feature-audit-retry", "masks, nine-slice, text-antialias-modes, textpath-modes"],
+  ["gradients-filters-dashes", "dash-presets, gradient-handles, live-filters"],
+  ["dash-settings", "dash-settings"],
+  ["blend-extra", "blend-extra"],
+  ["blends", "blends, group-blend, blend-all, blend-burn-soft"],
+  ["brushes", "brush-tips, textured-brushes, stroke-placement, soft-strokes, strokes, strokes-pressure, brush-params, path-scrubber"],
+  ["text", "text-antialias, text-vertical, textpath, textpath-options, text-baseline, text-justify, text-stroke"],
+  ["tracking", "tracking"],
+  ["ps-effects", "ps-effects, ps-inner, ps-bevel"],
+  ["masks-textures", "mask-show-fill, bitmap-mask, texture-fill"],
+  ["pages-symbols", "master-page, shared-layer, states-animation, button, button-states, anim-symbol"],
+  ["adjust-filters-offsets-contours", "adjust-filters, bitmap-offset, contour-dotted (asks for a photo-like PNG)"],
+  ["fx-sweep", "fx-sweep"],
+  ["realworld-cases", "grad-span, text-breaks, fx-overlay, mask-group-path"]
+];
+var MTF_DIR = fw.currentScriptDir;   // a name no group script uses: they share the global scope
+try {
+fw.runScript(MTF_DIR + "/helpers.jsf");
+(function (A) {
+  var menu = [];
+  for (var i = 0; i < GROUPS.length; i++) menu.push((i + 1) + "  " + GROUPS[i][0] + ": " + GROUPS[i][1]);
+  var answer = prompt("Which groups? Numbers separated by commas, or all.\n" + menu.join("\n"), "all");
+  if (answer == null) return;
+  answer = String(answer);   // Fireworks' prompt returns a number when the answer is just one number
+  var pick = [];
+  if (/^\s*all\s*$/i.test(answer)) for (var i = 0; i < GROUPS.length; i++) pick.push(i);
+  else { var parts = answer.split(","); for (var i = 0; i < parts.length; i++) { var n = parseInt(parts[i], 10); if (n >= 1 && n <= GROUPS.length) pick.push(n - 1); } }
+  if (!pick.length) { alert("No groups chosen."); return; }
+  A.log = []; A.handSteps = []; A.OUT = null;
+  A.out();
+  A.runner = true;
+  var fails = [];
+  try {
+    for (var p = 0; p < pick.length; p++) {
+      var g = GROUPS[pick[p]][0];
+      A.L("== " + g);
+      try { fw.runScript(MTF_DIR + "/" + g + ".jsf"); } catch (e) { A.L(g + ": FAILED " + e); }
+      closeAll();
+    }
+  } finally { A.runner = false; }
+  for (var i = 0; i < A.log.length; i++) if (/FAILED/.test(A.log[i])) fails.push(A.log[i]);
+  try { A.writeText(A.OUT + "make-test-files-log.txt", A.log.join("\r\n")); } catch (e) { fails.push("log file: " + e); }
+  var msg = pick.length + " groups run, " + fails.length + " steps failed" + (fails.length ? ":\n" + fails.slice(0, 15).join("\n") : ".");
+  if (A.handSteps.length) msg += "\n\nBy hand (see hand-steps.md):\n" + A.handSteps.join("\n");
+  msg += "\n\nThe full log is make-test-files-log.txt in the folder you chose.";
+  A.log = []; A.handSteps = []; A.OUT = null;
+  alert(msg);
+
+  // Closes the documents a group saved, so dozens don't pile up; ones still waiting for hand steps stay open.
+  function closeAll() {
+    var keep = /^(blend-all|blend-burn-soft|button-states|anim-symbol|master-page|shared-layer|textpath-options|texture-fill)$/;
+    var ds = fw.documents;
+    for (var i = ds.length - 1; i >= 0; i--) {
+      var t = ds[i].docTitleWithoutExtension || "";
+      var waiting = false;
+      for (var h = 0; h < A.handSteps.length; h++) if (A.handSteps[h].indexOf(t + ":") == 0) waiting = true;
+      if (!(keep.test(t) && waiting)) { try { fw.closeDocument(ds[i], false); } catch (e) {} }
+    }
+  }
+})(AG);
+} catch (e) {
+  // Fireworks reports an uncaught error only as "Could not run the script", so say what it was.
+  if (typeof AG != "undefined" && AG) AG.runner = false;
+  alert("make-test-files stopped: " + e + (e && e.lineNumber ? " (line " + e.lineNumber + ")" : "") +
+        "\nScript folder: " + MTF_DIR + (typeof AG != "undefined" && AG && AG.log && AG.log.length ? "\nLast log line: " + AG.log[AG.log.length - 1] : ""));
+}

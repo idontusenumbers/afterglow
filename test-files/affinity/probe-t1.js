@@ -1,0 +1,45 @@
+const { Document, NewDocumentOptions } = require('/document.js');
+const { RGBA8 } = require('/colours.js');
+const { FrameTextNodeDefinition, ArtTextNodeDefinition } = require('/nodes.js');
+const { FillDescriptor } = require('/fills.js');
+const { LineStyle, LineStyleDescriptor, StrokeAlignment, LineCap, LineJoin, LineType } = require('/linestyle.js');
+const { AddChildNodesCommandBuilder, DocumentCommand } = require('/commands.js');
+const { Selection } = require('/selections.js');
+const { StoryBuilder } = require('/storybuilder.js');
+const { StoryDelta, GlyphAttDoubleType, ParagraphAlignXType, ParagraphLeadingType, ParagraphAttDoubleType } = require('/storydelta.js');
+const { UnitType } = require('/units.js');
+const o = NewDocumentOptions.createDefault(); o.units = UnitType.Pixel; o.dpi = 72; o.width = 300; o.height = 200; o.createArtboard = true;
+const doc = Document.create(o);
+const ab = [...doc.artboards][0].node;
+function add(def, name) { const b = AddChildNodesCommandBuilder.create(); b.setInsertionTarget(ab); b.addNode(def); const c = b.createCommand(false); doc.executeCommand(c); doc.executeCommand(DocumentCommand.createSetDescription(Selection.create(doc, c.newNodes[0]), name)); }
+// F1: frame text, 2 paragraphs, 2 runs
+let sb = StoryBuilder.create(); sb.setToFrameTextDefaultStyle(doc.dpi, doc.rasterFormat);
+sb.applyGlyphDelta(StoryDelta.createPostscriptName('Helvetica')); sb.applyGlyphDelta(StoryDelta.createGlyphDouble(GlyphAttDoubleType.Height, 12));
+sb.applyGlyphDelta(StoryDelta.createBrushFill(FillDescriptor.createSolid(RGBA8(255, 0, 0, 255))));
+sb.applyParagraphDelta(StoryDelta.createAlignX(ParagraphAlignXType.Centre));
+sb.applyParagraphDelta(StoryDelta.createParagraphDouble(ParagraphAttDoubleType.SpaceAfter, 5));
+sb.addText('Abc');
+sb.applyGlyphDelta(StoryDelta.createPostscriptName('Times-Roman')); sb.applyGlyphDelta(StoryDelta.createGlyphDouble(GlyphAttDoubleType.Height, 20));
+sb.applyGlyphDelta(StoryDelta.createBrushFill(FillDescriptor.createSolid(RGBA8(0, 0, 255, 255))));
+sb.applyGlyphDelta(StoryDelta.createGlyphDouble(GlyphAttDoubleType.CharacterSpacing, 100));
+sb.addText('De');
+sb.addParagraphBreak();
+sb.applyParagraphDelta(StoryDelta.createAlignX(ParagraphAlignXType.Right));
+sb.applyParagraphDelta(StoryDelta.createLeadingType(ParagraphLeadingType.ExactlyAbsolute));
+sb.applyParagraphDelta(StoryDelta.createParagraphDouble(ParagraphAttDoubleType.AbsoluteLeading, 30));
+sb.applyGlyphDelta(StoryDelta.createGlyphDouble(GlyphAttDoubleType.AbsoluteLeading, 30));
+sb.addText('Fg');
+add(FrameTextNodeDefinition.createFromStoryBuilder({ x: 20, y: 20, width: 200, height: 80 }, sb), 'F1');
+// A1: art text with outside stroke, justify
+sb = StoryBuilder.create(); sb.setToArtisticTextDefaultStyle(doc.dpi, doc.rasterFormat);
+sb.applyGlyphDelta(StoryDelta.createPenFill(FillDescriptor.createSolid(RGBA8(0, 255, 0, 255))));
+sb.applyGlyphDelta(StoryDelta.createGlyphLineStyleDescriptor(LineStyleDescriptor.create(LineStyle.create({ weight: 2, cap: LineCap.Butt, join: LineJoin.Round, type: LineType.Solid }), { strokeAlignment: StrokeAlignment.Outside })));
+sb.applyGlyphDelta(StoryDelta.createPostscriptName('Helvetica-Bold')); sb.applyGlyphDelta(StoryDelta.createGlyphDouble(GlyphAttDoubleType.Height, 24));
+sb.applyGlyphDelta(StoryDelta.createBrushFill(FillDescriptor.createSolid(RGBA8(10, 20, 30, 255))));
+sb.applyParagraphDelta(StoryDelta.createAlignX(ParagraphAlignXType.JustifyAll));
+sb.addText('Hi');
+add(ArtTextNodeDefinition.createFromStoryBuilder({ x: 30, y: 150 }, sb), 'A1');
+const { Application } = require('/application.js');
+doc.saveAs(Application.userDesktopPath + '/probe-t1.af');
+Document.load(Application.userDesktopPath + '/probe-t1.af').saveAs(Application.userDesktopPath + '/afterglow-affinity/probe-t1.af');
+console.log('saved ' + doc.sessionUuid);

@@ -1,0 +1,121 @@
+// demo-strokes.jsf - Fireworks CS6: run on the OPEN demo document (made by demo.jsf) to add what its first
+// pass could not: the strokes, stroked text, text without anti-aliasing, the graphic symbol and the bitmap.
+// Finds objects by the names demo.jsf gave them. Each step is tried several ways; every failure is logged, and
+// the log is shown and saved next to the document as demo-strokes-log.txt (if it can be written).
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+// Tries each way in turn and logs every failure, not just the last.
+function ways(label, fns) {
+    for (var i = 0; i < fns.length; i++) {
+        try { fns[i](); L(label + ": ok (way " + (i + 1) + ")"); return true; } catch (e) { L(label + ": way " + (i + 1) + " failed: " + e); }
+    }
+    return false;
+}
+var d = fw.getDocumentDOM();
+if (!d) throw "Open the demo document first";
+d.changeCurrentPage(0);
+d = fw.getDocumentDOM();
+function sel() { return fw.selection[0]; }
+
+// A whole brush as Fireworks' History panel writes it. setBrushNColor with only a category and name is refused
+// when the document's current stroke is None, which demo.jsf set while drawing plain shapes.
+function brush(cat, bname, diameter, extra) {
+    var b = {alphaRemap: "none", angle: 0, antiAliased: true, aspect: 100, blackness: 0, category: cat, concentration: 100,
+             dashOffSize1: 2, dashOffSize2: 2, dashOffSize3: 2, dashOnSize1: 10, dashOnSize2: 1, dashOnSize3: 1,
+             diameter: diameter, feedback: "none", flowRate: 0, maxCount: 15, minSize: 1, name: bname, numDashes: 0,
+             shape: "circle", softenMode: "bell curve", softness: 0, spacing: 15, textureBlend: 0, textureEdge: 0,
+             tipColoringMode: "random", tipCount: 1, tipSpacing: 0, tipSpacingMode: "random", type: "simple"};
+    if (extra) for (var k in extra) b[k] = extra[k];
+    return b;
+}
+function stroke(label, cat, bname, diameter, color, extra) {
+    return ways(label, [
+        function () { d.setBrushNColor(brush(cat, bname, diameter, extra), color); },
+        function () { d.setBrush(brush(cat, bname, diameter, extra)); d.setBrushColor(color); },
+        function () { d.setBrushNColor({category: cat, name: bname}, color); var b = sel().pathAttributes.brush; b.diameter = diameter; if (extra) for (var k in extra) b[k] = extra[k]; d.setBrush(b); d.setBrushColor(color); },
+        function () { d.setBrushNColor(brush("bc_Basic", "bn_Hard Line", diameter, extra), color); }
+    ]);
+}
+function placement(where) {
+    ways("  placement " + where, [function () { d.setBrushPlacement(where); }, function () { d.setBrushPlacement(where == "center" ? "centered" : where); },
+                                  function () { var a = sel().pathAttributes; a.brushPlacement = where; }]);
+}
+
+// Find objects by name on page 1 (all layers, first state). Returns [element, layerIndex].
+function find(n) {
+    for (var li = 0; li < d.layers.length; li++) {
+        var els = d.layers[li].frames[0].elements;
+        for (var i = 0; i < els.length; i++) if (els[i].name == n) return [els[i], li];
+    }
+    return null;
+}
+function select(n) { var f = find(n); if (!f) throw "no object named '" + n + "'"; fw.selection = [f[0]]; return f; }
+function layerIndex(n) { for (var i = 0; i < d.layers.length; i++) if (d.layers[i].name == n) return i; return -1; }
+
+// Unnamed, stroke-less lines left by the first pass (invisible) are removed first.
+tryIt("remove empty lines", function () {
+    var li = layerIndex("Shapes and strokes"); if (li < 0) return "no layer";
+    var els = d.layers[li].frames[0].elements, junk = [];
+    for (var i = 0; i < els.length; i++) {
+        var e = els[i];
+        if ((!e.name || e.name == "") && e.pathAttributes && !e.pathAttributes.brush && !e.pathAttributes.fill) junk.push(e);
+    }
+    if (junk.length) { fw.selection = junk; d.deleteSelection(false); }
+    return junk.length + " removed";
+});
+// New lines go on the Shapes layer: select something on it so it is the current layer.
+function onLayerOf(n) { var f = find(n); if (f) { fw.selection = [f[0]]; try { d.currentLayerNum = f[1]; } catch (e) { } } }
+
+function line(y, n, cat, bname, diameter, color, extra) {
+    tryIt(n, function () {
+        onLayerOf("rectangle");
+        d.addNewLine({x: 30, y: y}, {x: 300, y: y});
+        sel().name = n;
+        if (!stroke("  stroke " + n, cat, bname, diameter, color, extra)) throw "no way worked";
+    });
+}
+line(215, "line 3 px", "bc_Pencil", "bn_1-Pixel", 3, "#e8e6f5");
+line(310, "air brush stroke", "bc_Air Brush", "bn_Basic", 12, "#36c5ff", {type: "natural"});
+line(333, "charcoal stroke", "bc_Charcoal", "bn_Soft", 10, "#e8e6f5", {type: "natural"});
+line(355, "dashed stroke", "bc_Dashed", "bn_Dashed_Basic", 3, "#ff4f8b", {numDashes: 2, dashOnSize1: 14, dashOffSize1: 4, dashOnSize2: 2, dashOffSize2: 4});
+line(375, "dotted stroke", "bc_Dashed", "bn_Dotted", 6, "#ff4f8b");
+
+var placed = [["stroke inside", "inside"], ["stroke centre", "center"], ["stroke outside", "outside"]];
+for (var i = 0; i < placed.length; i++) {
+    (function (p) {
+        tryIt(p[0], function () { select(p[0]); if (!stroke("  stroke " + p[0], "bc_Pencil", "bn_1-Pixel", 8, "#ff4f8b")) throw "no way worked"; placement(p[1]); });
+    })(placed[i]);
+}
+
+tryIt("stroked text", function () { select("stroked text"); if (!stroke("  stroke text", "bc_Pencil", "bn_1-Pixel", 2, "#ff4f8b")) throw "no way worked"; });
+
+tryIt("text without anti-aliasing", function () {
+    select("text without anti-aliasing");
+    if (!ways("  no anti-alias", [function () { sel().antiAliased = false; if (sel().antiAliased) throw "stayed on"; },
+                                  function () { d.setTextAntiAliasing("none"); }, function () { d.setTextAntiAliasing("no anti-alias"); },
+                                  function () { d.setFillEdgeMode("hard", 0); },
+                                  function () { var f = sel().pathAttributes.fill; f.edgeType = "hard"; d.setFill(f); }])) throw "no way worked";
+});
+
+tryIt("graphic symbol", function () {
+    var f = select("symbol art");
+    stroke("  stroke symbol art", "bc_Pencil", "bn_1-Pixel", 2, "#e8e6f5");
+    d.convertToSymbol("graphic", "demo-panel", true);
+    sel().name = "symbol instance";
+    d.clipCopy(); d.clipPaste();
+    var b = sel().left;
+    d.moveSelectionTo({x: 150, y: sel().top}, false, false);
+    d.scaleSelection(2.2, 1.6, "autoTrimImages transformAttributes");
+    sel().name = "symbol instance scaled (9-slice)";
+});
+
+tryIt("bitmap", function () {
+    select("bitmap source");
+    if (!ways("  to bitmap", [function () { d.convertToBitmap(); }, function () { d.flattenSelection(); }, function () { d.mergeDown(); }])) throw "no way worked";
+    sel().name = "bitmap object";
+});
+
+try { var LF = d.filePathForSave ? d.filePathForSave.replace(/[^\/]*$/, "") + "demo-strokes-log.txt" : null;
+      if (LF) { Files.deleteFileIfExisting(LF); Files.createFile(LF, ".txt", "FWMX"); var fh = Files.open(LF, true); fh.write(log.join("\r\n")); fh.close(); } } catch (x) {}
+alert(log.join("\n") + "\n\nSave the document when the strokes look right.");

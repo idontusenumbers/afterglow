@@ -1,0 +1,5 @@
+﻿OK   cells
+OK   save script-only
+OK   by hand: Effect > 3D > Extrude & Bevel applied to cells 01-10 (Position Front, depth 0 pt, Cap on, Plastic Shading, defaults; per steps table). No dialog warnings or refusals. Cell 07 light dragged to upper-left edge of the sphere. Cell 10 depth 10 pt.
+OK   saved ai-bevel.ai (Illustrator CS6, PDF compatible on, compression off); exported ai-bevel.png (72 ppi, transparent) and ai-bevel@4x.png (288 ppi, transparent)
+

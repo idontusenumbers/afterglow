@@ -1,0 +1,85 @@
+// pages-symbols.jsf - Fireworks CS6: pages, states and symbols. Run with Commands > Run Script (or from
+// make-test-files.jsf). Writes to the chosen folder:
+//   master-page        page 1 (a red banner) is the master page; page 2 has a green square
+//   shared-layer       page 1's Layer 1 (a purple footer) is shared to all pages; page 2 has an orange square
+//   states-animation   three states, each with its own square, delays 0.5 / 1 / 2 s, looping 3 times
+//   button             a rectangle made into a button symbol
+//   button-states      a button symbol (blue face, "Up"); its other states are added inside the button editor
+//                      with button-states-editor.jsf
+//   anim-symbol        a square made into an animation symbol (5 states set in the UI); its frames are then
+//                      exported by anim-symbol-frames.jsf
+// The steps scripts can't do are listed at the end and in hand-steps.md.
+if (typeof AG == "undefined" || !AG.ready) fw.runScript(fw.currentScriptDir + "/helpers.jsf");
+(function (A) {
+  // What the document object offers for master pages and shared layers (the names differ between versions).
+  function members(d, re) { var r = []; for (var k in d) if (re.test(k)) r.push(k); return r.join(", "); }
+
+  A.tryIt("master-page", function () {
+    var d = A.newDoc(300, 200);
+    A.rect(d, 10, 10, 290, 40, "#cc3300", "master-banner");
+    d.addNewPage(); d.changeCurrentPage(1);
+    A.rect(d, 50, 80, 150, 180, "#33aa33", "page2-square");
+    A.L("  document members: " + members(d, /master/i));
+    var ok = A.first("  set page 1 as master", [function () { d.setMasterPage(0); }, function () { d.setMasterPageIndex(0); }, function () { d.changeCurrentPage(0); d.setAsMasterPage(); }]);
+    if (!ok) A.hand("master-page", "Pages panel: right-click Page 1 > Set as Master Page, then save");
+    A.save(d, "master-page");
+  });
+
+  A.tryIt("shared-layer", function () {
+    var d = A.newDoc(300, 200);
+    A.rect(d, 10, 150, 290, 190, "#6633cc", "shared-footer");
+    d.addNewPage(); d.changeCurrentPage(1);
+    A.rect(d, 150, 20, 250, 120, "#ffaa00", "page2-square");
+    A.L("  document members: " + members(d, /shar/i));
+    d.changeCurrentPage(0);
+    var ok = A.first("  share Layer 1", [function () { d.shareLayerToPages(0, [1]); }, function () { d.setLayerSharing(0, true); }, function () { d.setLayerSharedAcrossPages(0, true); }]);
+    if (!ok) A.hand("shared-layer", "on Page 1, Layers panel: right-click Layer 1 > Share Layer to Pages > all pages, then save");
+    A.save(d, "shared-layer");
+  });
+
+  A.tryIt("states-animation", function () {
+    var d = A.newDoc(200, 200);
+    d.addFrames(2, "end");
+    var cols = ["#cc3300", "#33aa33", "#3366cc"], delays = [50, 100, 200];
+    for (var i = 0; i < 3; i++) {
+      A.rect(d, 20 + i * 30, 20 + i * 30, 120 + i * 30, 120 + i * 30, cols[i], "state" + (i + 1) + "-square");
+      if (i > 0) d.moveSelectionToFrame(i, false);
+      d.frames[i].delay = delays[i];
+    }
+    d.frameLoopingCount = 3;
+    A.save(d, "states-animation");
+    return d.frames.length + " states, loop " + d.frameLoopingCount;
+  });
+
+  A.tryIt("button", function () {
+    var d = A.newDoc(200, 100);
+    A.rect(d, 20, 20, 180, 80, "#3366cc", "button-up");
+    A.first("  button symbol", [function () { d.convertToSymbol("button", "test-button", false); }, function () { d.convertToSymbol("button", "test-button"); }]);
+    A.save(d, "button");
+  });
+
+  A.tryIt("button-states", function () {
+    var d = A.newDoc(320, 140);
+    var r = A.rect(d, 60, 40, 260, 100, "#3366cc", "btn-bg", 0.3);
+    var t = A.text(d, 60, 56, 200, 30, "Up", "btn-label", {size: "18pt", fillColor: "#ffffff", alignment: "center", bold: true});
+    fw.selection = [r, t];
+    d.convertToSymbol("button", "state-button", false);
+    fw.selection[0].name = "state-button";
+    A.save(d, "button-states");
+    A.hand("button-states", "double-click state-button to open the button editor, run button-states-editor.jsf there, close the editor, save");
+  });
+
+  A.tryIt("anim-symbol", function () {
+    var d = A.newDoc(300, 160);
+    A.rect(d, 20, 40, 100, 120, "#cc3300", "anim-square");
+    var how = A.first("  animate", [
+      function () { d.convertToAnimSymbol({numFrames: 5, moveAngle: 0, moveLength: 150, scaleAmount: 50, opacityStart: 100, opacityEnd: 30, rotationAmount: 90, rotateClockwise: true}); return "Animate Selection"; },
+      function () { d.convertToSymbol("animation", "anim-square-symbol", false); return "plain animation symbol"; }]);
+    fw.selection[0].name = "anim-square-symbol";
+    A.L("  document states: " + d.frames.length);
+    if (d.frames.length < 5) A.hand("anim-symbol", "select anim-square-symbol, Modify > Animation > Settings: 5 frames, move 150 px at 0 degrees, scale to 50%, opacity 100 to 30, rotate 90 clockwise; save; then run anim-symbol-frames.jsf");
+    else A.hand("anim-symbol", "run anim-symbol-frames.jsf to export its frames");
+    A.save(d, "anim-symbol");
+  });
+})(AG);
+AG.finish("pages-symbols");

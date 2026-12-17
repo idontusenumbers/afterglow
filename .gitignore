@@ -1,0 +1,20 @@
+# Build output (anchored: a bare "build/" would also hide the buildSrc source package net/obive/afterglow/build)
+/build/
+/buildSrc/build/
+/out/
+afterglow.jar
+*.class
+.gradle/
+
+# IDE and OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Real-world Fireworks files from the author's computer (not ours to publish)
+test-files/real-world/
+
+# Adobe's own Fireworks textures, patterns and Auto Shape sources
+test-files/fireworks/embedded-assets/

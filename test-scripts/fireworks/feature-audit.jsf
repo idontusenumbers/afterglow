@@ -1,0 +1,155 @@
+// Feature audit test files (see FEATURES.md). Run in Fireworks CS6: Commands > Run Script.
+// Writes to the chosen folder: blend-photoshop-modes, gradient-types, brush-types, text-paragraph, textpath-modes-early, nine-slice-early and masks-early .png, and a log. Every step is tried separately; failures are logged.
+var OUT = (typeof AG != "undefined" && AG.runner) ? AG.out() : fw.browseForFolderURL("Folder to save the test files in"); if (!OUT) throw "No folder chosen"; if (OUT.charAt(OUT.length - 1) != "/") OUT += "/";
+var log = [];
+function L(s) { log.push(s); }
+function tryIt(label, f) { try { var r = f(); L(label + ": ok" + (r !== undefined ? " (" + r + ")" : "")); return true; } catch (e) { L(label + ": FAILED " + e); return false; } }
+function newDoc(w, h) { fw.createDocument(); var d = fw.getDocumentDOM(); d.setDocumentCanvasSize({left: 0, top: 0, right: w, bottom: h}); d.setDocumentCanvasColor("#ffffff"); return d; }
+function rect(d, l, t, r, b, c, n) { d.addNewRectangle({left: l, top: t, right: r, bottom: b}, 0); d.setFillColor(c); fw.selection[0].name = n; return fw.selection[0]; }
+function label(d, x, y, s) { d.addNewText({left: x, top: y, right: x + 110, bottom: y + 14}, true); d.setTextRuns({initialAttrs: {face: "Arial", size: "11pt", fillColor: "#000000", alignment: "left"}, textRuns: [{changedAttrs: {}, characters: s}]}); fw.selection[0].name = "label " + s; }
+function save(d, name) { tryIt("save " + name, function () { fw.saveDocument(d, OUT + name); }); }
+function firstWorking(fn, names) { for (var i = 0; i < names.length; i++) { try { fn(names[i]); return names[i]; } catch (e) {} } return null; }
+
+// 1. Blend modes with unknown codes ------------------------------------------------------------
+(function () {
+  var modes = [["dissolve"], ["linearburn", "linear_burn", "Linear Burn"], ["lineardodge", "linear_dodge", "Linear Dodge"],
+               ["vividlight", "vivid_light", "Vivid Light"], ["linearlight", "linear_light", "Linear Light"],
+               ["pinlight", "pin_light", "Pin Light"], ["hardmix", "hard_mix", "Hard Mix"]];
+  var d = newDoc(420, 30 * modes.length + 10);
+  for (var i = 0; i < modes.length; i++) {
+    var y = 5 + i * 30;
+    label(d, 5, y + 6, modes[i][0]);
+    rect(d, 120, y, 170, y + 26, "#000000", "backdrop-black");
+    rect(d, 170, y, 220, y + 26, "#808080", "backdrop-grey");
+    rect(d, 220, y, 270, y + 26, "#ffffff", "backdrop-white");
+    rect(d, 270, y, 320, y + 26, "#3366cc", "backdrop-blue");
+    rect(d, 320, y, 370, y + 26, "#ffcc00", "backdrop-yellow");
+    rect(d, 130, y + 6, 360, y + 20, "#c04020", "blend-?");
+    var ok = firstWorking(function (m) { d.setBlendMode(m); }, modes[i]);
+    fw.selection[0].name = "blend-" + (ok || "FAILED-" + modes[i][0]);
+    L("blend " + modes[i][0] + " -> " + (ok || "none worked"));
+  }
+  save(d, "blend-photoshop-modes.png");
+})();
+
+// 2. Gradient fill categories -----------------------------------------------------------------
+(function () {
+  var kinds = [["fc_Linear"], ["fc_Radial"], ["fc_Cone", "fc_ConeShaped"], ["fc_Starburst"], ["fc_Bars"], ["fc_Ripples"],
+               ["fc_Waves"], ["fc_Elliptical", "fc_Ellipse"], ["fc_Rectangle", "fc_Rectangular"], ["fc_Contour"], ["fc_Satin"], ["fc_Folds"]];
+  var d = newDoc(4 * 110 + 10, 3 * 110 + 10);
+  for (var i = 0; i < kinds.length; i++) {
+    var x = 10 + (i % 4) * 110, y = 10 + Math.floor(i / 4) * 110;
+    var r = rect(d, x, y, x + 100, y + 100, "#ff0000", "gradient-?");
+    var ok = firstWorking(function (cat) {
+      var f = fw.selection[0].pathAttributes.fill;
+      f.category = cat;
+      f.gradient = {nodes: [{color: "#ff0000", isOpacityNode: false, position: 0}, {color: "#ffff00", isOpacityNode: false, position: 0.5},
+                            {color: "#0000ff", isOpacityNode: false, position: 1}],
+                    opacityNodes: [{color: "#000000", isOpacityNode: true, position: 0}, {color: "#000000", isOpacityNode: true, position: 1}]};
+      d.setFill(f);
+      if (fw.selection[0].pathAttributes.fill.category != cat) throw "category stayed " + fw.selection[0].pathAttributes.fill.category;
+    }, kinds[i]);
+    fw.selection[0].name = "gradient-" + (ok || "FAILED-" + kinds[i][0]);
+    L("gradient " + kinds[i][0] + " -> " + (ok || "none worked"));
+  }
+  save(d, "gradient-types.png");
+})();
+
+// 3. Brush stroke categories --------------------------------------------------------------------
+(function () {
+  var cats = ["bc_Pencil", "bc_Basic", "bc_Air Brush", "bc_AirBrush", "bc_Calligraphy", "bc_Charcoal", "bc_Crayon", "bc_Felt Tip", "bc_FeltTip",
+              "bc_Oil", "bc_Watercolor", "bc_Random", "bc_Unnatural", "bc_Dashed"];
+  var d = newDoc(420, cats.length * 26 + 10);
+  for (var i = 0; i < cats.length; i++) {
+    var y = 15 + i * 26;
+    label(d, 5, y - 6, cats[i]);
+    d.addNewLine({x: 130, y: y}, {x: 400, y: y});
+    var ok = tryIt("stroke " + cats[i], function () {
+      var b = fw.selection[0].pathAttributes.brush;
+      if (b == null) { d.setBrushNColor({category: cats[i], name: cats[i], diameter: 6}, "#204080"); }
+      else { b.category = cats[i]; b.diameter = 6; d.setBrush(b); d.setBrushColor("#204080"); }
+      return fw.selection[0].pathAttributes.brush ? fw.selection[0].pathAttributes.brush.category : "no brush";
+    });
+    fw.selection[0].name = "stroke-" + cats[i] + (ok ? "" : "-FAILED");
+  }
+  // Stroke placement and fill over stroke, for comparison.
+  save(d, "brush-types.png");
+})();
+
+// 4. Text: stretch, indent, paragraph spacing, orientation, anti-alias, stroke ---------------------
+(function () {
+  var d = newDoc(640, 420);
+  var para = "First paragraph of the test text.\rSecond paragraph follows here.";
+  function block(x, y, w, h, name, attrs) {
+    d.addNewText({left: x, top: y, right: x + w, bottom: y + h}, false);
+    var a = {face: "Arial", size: "14pt", fillColor: "#000000", alignment: "left", leading: 1.2, leadingMode: "percentage"};
+    for (var k in attrs) a[k] = attrs[k];
+    d.setTextRuns({initialAttrs: a, textRuns: [{changedAttrs: {}, characters: para}]});
+    fw.selection[0].name = name;
+  }
+  tryIt("text stretch", function () { block(10, 10, 300, 60, "text-stretch", {alignment: "stretch"}); });
+  tryIt("text indent", function () { block(320, 10, 300, 80, "text-indent-20", {paragraphIndent: 20}); });
+  tryIt("text paragraph spacing", function () { block(10, 100, 300, 120, "text-space-before10-after20", {paragraphSpacingBefore: 10, paragraphSpacingAfter: 20}); });
+  tryIt("text vertical", function () { block(320, 100, 120, 200, "text-vertical-rtl", {}); d.setTextOrientation("vertical right to left"); });
+  tryIt("text rtl", function () { block(460, 100, 170, 80, "text-horizontal-rtl", {}); d.setTextOrientation("horizontal right to left"); });
+  tryIt("text no anti-alias", function () { block(10, 240, 300, 40, "text-aa-none", {}); d.setTextAntiAliasing("none"); });
+  tryIt("text stroke", function () { block(10, 300, 300, 60, "text-stroke", {size: "28pt"}); d.setBrushNColor({category: "bc_Pencil", name: "bc_Pencil", diameter: 2}, "#cc0000"); });
+  save(d, "text-paragraph.png");
+})();
+
+// 5. Text on a path -------------------------------------------------------------------------------
+(function () {
+  var d = newDoc(640, 520);
+  var modes = ["rotate", "vertical", "skew vertical", "skew horizontal"];
+  for (var i = 0; i < modes.length; i++) {
+    var y = 20 + i * 125;
+    tryIt("text on path " + modes[i], function () {
+      d.addNewEllipse({left: 40, top: y, right: 600, bottom: y + 110});
+      var path = fw.selection[0];
+      d.addNewText({left: 50, top: y + 40, right: 400, bottom: y + 60}, true);
+      d.setTextRuns({initialAttrs: {face: "Arial", size: "16pt", fillColor: "#003399", alignment: "left"},
+                     textRuns: [{changedAttrs: {}, characters: "Text on a path, mode " + modes[i]}]});
+      var text = fw.selection[0];
+      fw.selection = [text, path];
+      d.attachTextToPath();
+      fw.selection[0].name = "textpath-" + modes[i].replace(" ", "-");
+      try { d.setTextOnPathMode(modes[i]); } catch (e) { L("  setTextOnPathMode " + modes[i] + ": " + e); }
+      if (i == 3) { try { d.setTextOnPathOffset(40); L("  offset 40 on last"); } catch (e) { L("  offset: " + e); } }
+    });
+  }
+  save(d, "textpath-modes-early.png");
+})();
+
+// 6. Symbols: 9-slice scaling ----------------------------------------------------------------------
+(function () {
+  var d = newDoc(640, 260);
+  tryIt("9-slice symbol", function () {
+    d.addNewRectangle({left: 20, top: 20, right: 120, bottom: 80}, 0.4);
+    d.setFillColor("#3366cc");
+    d.setBrushNColor({category: "bc_Pencil", name: "bc_Pencil", diameter: 3}, "#000000");
+    d.convertToSymbol("graphic", "nine-slice-button", true);
+    fw.selection[0].name = "instance-original";
+    d.clipCopy(); d.clipPaste();
+    d.moveSelectionTo({x: 20, y: 120}, false, false);
+    d.scaleSelection(5, 1.5, "autoTrimImages transformAttributes");
+    fw.selection[0].name = "instance-scaled-5x1.5";
+  });
+  save(d, "nine-slice-early.png");
+})();
+
+// 7. Masks: vector mask as path outline, and grayscale bitmap-style mask ---------------------------------
+(function () {
+  var d = newDoc(640, 240);
+  function makePair(x, maskColor) {
+    var img = rect(d, x, 20, x + 200, 220, "#cc3300", "masked");
+    d.addNewEllipse({left: x + 20, top: 40, right: x + 180, bottom: 200});
+    d.setFillColor(maskColor);
+    var m = fw.selection[0];
+    fw.selection = [m, img];
+  }
+  tryIt("mask to path", function () { makePair(10, "#ffffff"); d.group("mask to path"); fw.selection[0].name = "mask-path-outline"; });
+  tryIt("mask to image", function () { makePair(220, "#808080"); d.group("mask to image"); fw.selection[0].name = "mask-grayscale"; });
+  save(d, "masks-early.png");
+})();
+
+if (typeof AG != "undefined" && AG.runner) AG.L("== feature-audit\n" + log.join("\n")); else alert(log.join("\n"));
