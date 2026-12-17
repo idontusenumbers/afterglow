@@ -1,9 +1,12 @@
-# Afterglow: Fireworks PNG to SVG
+<img src="src/main/resources/net/obive/afterglow/icon.png" width="128" align="right" alt="Afterglow icon">
 
-A Java program that reads the editable document Macromedia/Adobe
-Fireworks hides inside its PNG files and writes it out as layered SVG: real vector paths, live text,
-gradients, symbols, and live effects turned into SVG filters. It comes as a desktop app (drop a file
-in, drag the SVG, PDF or Illustrator file out) and as a command-line tool.
+# Afterglow: Fireworks PNG converter
+
+A Java program that reads the editable document Macromedia/Adobe Fireworks hides inside its PNG files
+and writes it out as SVG, PDF, Adobe Illustrator (.ai), Sketch (which Figma also opens) or Affinity (.af): real vector paths,
+live text, gradients, symbols, layers and pages, with live effects kept as effects where the format
+has them. It comes as a desktop app (drop a file in, drag the converted file out) and as a
+command-line tool.
 
 Afterglow is an independent project, not made or endorsed by Adobe. Fireworks, Illustrator and Photoshop are
 trademarks of Adobe; Sketch, Figma and Affinity belong to their owners.
