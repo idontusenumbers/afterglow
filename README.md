@@ -1,17 +1,36 @@
-<img src="src/main/resources/net/obive/afterglow/icon.png" width="128" align="right" alt="Afterglow icon">
+<p align="center">
+<img src="src/main/resources/net/obive/afterglow/icon.png" width="256" alt="Afterglow icon">
+</p>
+
 
 # Afterglow: Fireworks PNG converter
 
-A Java program that reads the editable document Macromedia/Adobe Fireworks hides inside its PNG files
-and writes it out as SVG, PDF, Adobe Illustrator (.ai), Sketch (which Figma also opens) or Affinity (.af): real vector paths,
-live text, gradients, symbols, layers and pages, with live effects kept as effects where the format
-has them. It comes as a desktop app (drop a file in, drag the converted file out) and as a
-command-line tool.
+Vibe coded with Claude
 
-Afterglow is an independent project, not made or endorsed by Adobe. Fireworks, Illustrator and Photoshop are
-trademarks of Adobe; Sketch, Figma and Affinity belong to their owners.
 
-<img src="docs/screenshot.png" width="1500" alt="The Afterglow app with the demo file open: the converted SVG preview, the fonts list, and the table of how each feature converts to each format">
+A cross-platform program that reads the editable Macromedia/Adobe Fireworks PNGs and outputs to:
+
+* SVG
+* PDF
+* Adobe Illustrator (.ai)
+* Sketch (which Figma also opens)
+* Affinity (.af)
+
+Maintains editable (when the output format supports it):
+
+* Vector paths
+* Raster layers
+* Masks
+* Live text
+* Gradients
+* Symbols
+* Layers and pages
+* Live effects
+
+Supports drag-and-drop GUI and command line.
+
+
+<img src="docs/screenshot.png" width="1500" alt="The Afterglow app with six files loaded and the demo file selected: the files list, the fonts list, the converted SVG preview, and the table of how each feature converts to each format">
 
 ## Desktop app
 
@@ -381,3 +400,15 @@ default hybrid mode and in vector mode, which never uses Fireworks' cached rende
 The test fails if any score gets more than 0.02 worse than the saved one; otherwise improved and new scores
 are written back. The first run on a machine creates its file. `gradle test -Pfw.scores.reset=true` rewrites
 the record, for example after changing the installed fonts.
+
+## Legal
+Afterglow is an independent project. It is not made, endorsed or supported by Adobe, Figma, Sketch, Serif or
+Canva, and it is not affiliated with any of them.
+
+- Adobe, Fireworks, Illustrator and Photoshop are trademarks or registered trademarks of Adobe Inc.
+- Figma is a trademark of Figma, Inc.
+- Sketch is a trademark of Sketch B.V.
+- Affinity, Affinity Designer and Affinity Photo are trademarks of Serif (Europe) Ltd., part of Canva.
+
+Afterglow names these products only to say which file formats it reads and writes. All other trademarks belong
+to their owners.
