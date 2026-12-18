@@ -215,9 +215,11 @@ public final class Updater {
         Path base = dir.toAbsolutePath().normalize();
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
-                Path out = base.resolve(e.getName().replace('\\', '/')).normalize();
+                // Some zip tools (PowerShell 5.1's Compress-Archive) write "\" separators, so "dir\" is a folder too.
+                String name = e.getName().replace('\\', '/');
+                Path out = base.resolve(name).normalize();
                 if (!out.startsWith(base)) throw new IOException("The update contains a bad path: " + e.getName());
-                if (e.isDirectory()) Files.createDirectories(out);
+                if (name.endsWith("/")) Files.createDirectories(out);
                 else {
                     Files.createDirectories(out.getParent());
                     Files.copy(in, out, StandardCopyOption.REPLACE_EXISTING);
@@ -281,6 +283,7 @@ public final class Updater {
      * version so it isn't offered again until a newer one comes out). Returns null otherwise.
      */
     public static String onStartup(Installation inst) {
+        cleanTemp();
         Path staging = inst.staging();
         if (staging == null || !Files.isDirectory(staging)) return null;
         try {
@@ -288,7 +291,7 @@ public final class Updater {
             Path result = staging.resolve("result");
             Version target = Files.isRegularFile(pending) ? Version.parse(Files.readString(pending)) : null;
             if (Files.isRegularFile(result)) {
-                String r = Files.readString(result).trim();
+                String r = Files.readString(result).replace("\uFEFF", "").trim();
                 deleteTree(staging);
                 if (r.startsWith("failed") || r.startsWith("rolled-back")) {
                     if (target != null && r.startsWith("rolled-back")) skip(target);
@@ -306,6 +309,20 @@ public final class Updater {
             if (target == null && t.toInstant().isBefore(Instant.now().minus(Duration.ofHours(1)))) deleteTree(staging);
         } catch (IOException ignored) { }
         return null;
+    }
+
+    /** Deletes the helper folders {@link #startSwap} left in the temp folder more than a day ago. */
+    private static void cleanTemp() {
+        Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
+        Instant dayAgo = Instant.now().minus(Duration.ofDays(1));
+        try (Stream<Path> s = Files.list(tmp)) {
+            for (Path p : (Iterable<Path>) s::iterator) {
+                if (!p.getFileName().toString().startsWith("afterglow-update") || !Files.isDirectory(p)) continue;
+                try {
+                    if (Files.getLastModifiedTime(p).toInstant().isBefore(dayAgo)) deleteTree(p);
+                } catch (IOException ignored) { }
+            }
+        } catch (IOException | RuntimeException ignored) { }
     }
 
     /** Deletes the staging folder after a cancelled or failed {@link #prepare}. */

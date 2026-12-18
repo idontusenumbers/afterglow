@@ -21,7 +21,8 @@ function Log($text) { Write-Output ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd H
 
 function Finish($text) {
     Log "result: $text"
-    Set-Content -LiteralPath (Join-Path $Staging 'result') -Value $text -Encoding UTF8
+    # WriteAllText writes UTF-8 without a byte order mark (Set-Content -Encoding UTF8 adds one in PowerShell 5.1).
+    [IO.File]::WriteAllText((Join-Path $Staging 'result'), $text)
 }
 
 function Launch($dir) {

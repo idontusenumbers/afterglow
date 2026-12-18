@@ -74,11 +74,15 @@ class UpdaterTest {
         Path good = dir.resolve("good.zip"), bad = dir.resolve("bad.zip");
         zip(good, "Afterglow/Afterglow.exe", "Afterglow/app/Afterglow.cfg");
         zip(bad, "../evil.txt");
+        Path ps = dir.resolve("powershell.zip");   // Compress-Archive in Windows PowerShell 5.1
+        zip(ps, "Afterglow\\runtime\\legal\\", "Afterglow\\runtime\\legal\\java.base\\LICENSE");
         Path out = dir.resolve("out");
         Files.createDirectories(out);
         Updater.unzip(good, out);
         assertTrue(Files.isRegularFile(out.resolve("Afterglow/app/Afterglow.cfg")));
         assertThrows(IOException.class, () -> Updater.unzip(bad, out));
+        Updater.unzip(ps, out);
+        assertTrue(Files.isRegularFile(out.resolve("Afterglow/runtime/legal/java.base/LICENSE")));
         assertFalse(Files.exists(dir.resolve("evil.txt")));
     }
 
@@ -108,7 +112,8 @@ class UpdaterTest {
         Installation inst = new Installation(Platform.LINUX, Version.parse("1.0.6"), dir.resolve("Afterglow"), null);
         Files.createDirectories(inst.staging());
         Files.writeString(inst.staging().resolve("pending"), "1.0.7\n");
-        Files.writeString(inst.staging().resolve("result"), "rolled-back: the new version did not start.\n");
+        // With a byte order mark, as Windows PowerShell 5.1 writes text.
+        Files.writeString(inst.staging().resolve("result"), "\uFEFFrolled-back: the new version did not start.\r\n");
         String before = Updater.skippedVersion();
         String msg;
         try {
