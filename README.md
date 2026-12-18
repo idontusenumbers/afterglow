@@ -8,7 +8,7 @@
 Vibe coded with Claude
 
 
-A cross-platform program that reads the editable Macromedia/Adobe Fireworks PNGs and outputs to:
+A cross-platform GUI and command line program that reads the native Macromedia/Adobe Fireworks PNGs and outputs to:
 
 * SVG
 * PDF
@@ -18,19 +18,35 @@ A cross-platform program that reads the editable Macromedia/Adobe Fireworks PNGs
 
 Maintains editable (when the output format supports it):
 
-* Vector paths
-* Raster layers
-* Masks
-* Live text
-* Gradients
-* Symbols
-* Layers and pages
-* Live effects
-
-Supports drag-and-drop GUI and command line.
+* Vector paths, editable text, raster objects, symbols
+* Layers and masks
+* Gradients and live effects
+* Slices, pages and animations
 
 
 <img src="docs/screenshot.png" width="1500" alt="The Afterglow app with six files loaded and the demo file selected: the files list, the fonts list, the converted SVG preview, and the table of how each feature converts to each format">
+
+### The demo file, converted and opened in each format's own app
+
+Sketch:
+
+<img src="docs/native/sketch.png" width="1500" alt="The converted demo open in Sketch, with every layer group expanded in the Layers list">
+
+Affinity:
+
+<img src="docs/native/affinity.png" width="1500" alt="The converted demo open in Affinity, with the Layers panel showing the artboards, symbols and expanded groups">
+
+Adobe Illustrator CS6:
+
+<img src="docs/native/illustrator.png" width="1500" alt="The converted demo open in Adobe Illustrator CS6, with the Layers panel expanded">
+
+SVG in Inkscape:
+
+<img src="docs/native/svg-inkscape.png" width="1500" alt="The converted SVG open in Inkscape, with the Layers and Objects panel expanded">
+
+PDF in Preview:
+
+<img src="docs/native/pdf-preview.png" width="1500" alt="The converted PDF open in macOS Preview">
 
 ## Desktop app
 
