@@ -49,6 +49,11 @@ final class ResultGrid extends JPanel {
         Row(String item, String where, Cell orig, Cell svg, Cell pdf, Cell ai, Cell sketch, Cell affinity) {
             this(item, where, orig, svg, pdf, ai, sketch, affinity, affinity);
         }
+        /** A row with all seven format cells given at once (Original first). */
+        Row(String item, String where, Cell[] cells) {
+            this.item = item; this.where = where;
+            this.cells = cells.clone();
+        }
         /** {@code script}: the Affinity script, built from the same model as the .af (same cell unless they differ). */
         Row(String item, String where, Cell orig, Cell svg, Cell pdf, Cell ai, Cell sketch, Cell affinity, Cell script) {
             this.item = item; this.where = where;

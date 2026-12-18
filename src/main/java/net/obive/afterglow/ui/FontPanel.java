@@ -172,15 +172,12 @@ final class FontPanel extends JPanel {
         });
         JPanel south = new JPanel(new BorderLayout());
         south.add(hint, BorderLayout.CENTER);
-        JButton clear = new JButton("Clear All");
+        JButton clear = new JButton("Clear");
         clear.setToolTipText("Remove every added font from the list (the font files themselves are not touched)");
         clear.addActionListener(e -> clearAll());
-        JPanel b = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 2));
-        b.add(clear);
-        b.add(remove);
-        south.add(b, BorderLayout.SOUTH);
+        south.add(App.buttonGroup(clear, remove), BorderLayout.SOUTH);
         add(south, BorderLayout.SOUTH);
-        setPreferredSize(new Dimension(210, 300));
+        setPreferredSize(new Dimension(230, 300));
         setMinimumSize(new Dimension(120, 100));
 
         List<Path> saved = new ArrayList<>();
@@ -260,7 +257,7 @@ final class FontPanel extends JPanel {
         int n = new HashSet<Path>() {{ for (int i = 0; i < entries.size(); i++) add(entries.get(i).file); }}.size();
         int ok = javax.swing.JOptionPane.showConfirmDialog(this,
             "Remove all " + n + " added font file" + (n == 1 ? "" : "s") + " from the list?\nThe font files themselves are not deleted.",
-            "Clear All Fonts", javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE);
+            "Clear Fonts", javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE);
         if (ok != javax.swing.JOptionPane.OK_OPTION) return;
         entries.clear();
         save();

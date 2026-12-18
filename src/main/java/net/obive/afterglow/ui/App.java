@@ -26,7 +26,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-/** Desktop window: drop a Fireworks PNG, see the result, drag the SVG/PDF/AI out. */
+/**
+ * Desktop window: drop Fireworks PNGs, see the results, drag the SVG/PDF/AI out. Every file dropped goes in the
+ * Files list; the selected file is shown, and selecting several combines their results and exports.
+ */
 public final class App extends JFrame {
     private static final Color OK = new Color(0x2e7d32), BAD = new Color(0xc62828);
 
@@ -60,8 +63,89 @@ public final class App extends JFrame {
     /** True while one of our export icons is being dragged, so our own drop targets ignore it. */
     static volatile boolean draggingOut;
     private final FontPanel fontPanel;
+    /** The conversion on show when one file is selected; null when none or several are. */
     private Conversion conv;
-    private Path current;
+    private final FilesPanel filesPanel;
+    /** Converts the files one at a time, so dropping many doesn't run out of memory. */
+    private final java.util.concurrent.ExecutorService converter = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "convert");
+        t.setDaemon(true);
+        return t;
+    });
+    /**
+     * Works out each page's previews and table rows right after the file converts, one page at a time, so a file
+     * shows as done only when selecting it shows everything at once.
+     */
+    private final java.util.concurrent.ExecutorService measurer = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "measure");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
+    /** The size, match and editability rows of the table on show (one file), or null. */
+    private ResultGrid.Row[] pageRows;
+    /** The PDF bytes the PDF tab is showing, so it isn't reloaded on every update. */
+    private byte[] shownPdfBytes;
+    /** With several files selected: the converted ones, the table's measured rows and the merged rows. */
+    private List<Doc> combinedDocs;
+    private ResultGrid.Row[] combinedRows;
+    private List<ResultGrid.Row> combinedFound;
+    /** The file on show when one is selected. */
+    private Doc shownDoc;
+    /** True while the page menu is being refilled, so it doesn't show each page as it is added. */
+    private boolean fillingPages;
+    /** Bumped whenever the selection is shown again, so measurements for an older selection stop. */
+    private volatile int selectionGen;
+    private final JLabel failLabel = new JLabel("", SwingConstants.CENTER);
+    private final JLabel multiLabel = new JLabel("", SwingConstants.CENTER);
+    private final CardLayout topCards = new CardLayout();
+    private final JPanel topPanel = new JPanel(topCards);
+
+    /** One file in the Files list, with its conversion once it has run. */
+    static final class Doc {
+        final Path file;
+        volatile Conversion conv;
+        volatile Throwable error;
+        ExportFiles exports;
+        /** Bumped for each new conversion (other mode, fonts) so a stale result is dropped. */
+        volatile int gen;
+        volatile boolean removed;
+        /** True while the converter is working on this file (false while it waits its turn). */
+        volatile boolean running;
+        /** What has been worked out for each page of the conversion, so selecting the file again is instant. */
+        final Map<Conversion.Page, PageCache> cache = new java.util.concurrent.ConcurrentHashMap<>();
+        Doc(Path file) { this.file = file; }
+        PageCache cache(Conversion.Page p) { return cache.computeIfAbsent(p, k -> new PageCache()); }
+        /** Converted, and every page's previews and table rows worked out. */
+        boolean measured() {
+            Conversion c = conv;
+            if (c == null) return false;
+            for (Conversion.Page p : c.pages) {
+                PageCache pc = cache.get(p);
+                if (pc == null || !pc.done) return false;
+            }
+            return true;
+        }
+        @Override public String toString() { return file.getFileName().toString(); }
+    }
+
+    /** One page's previews and measured rows, kept until the file is converted again. */
+    static final class PageCache {
+        /** Set by whoever measures the page first: the queue after converting, or showing it before the queue got there. */
+        final java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean();
+        /** Everything below has been worked out. */
+        volatile boolean done;
+        /** Bytes of the original and each export, plain and gzip-compressed, by format; -1 = unknown. For adding up. */
+        volatile long[] raw, gz;
+        volatile BlendPreview svg;
+        /** The PDF export's bytes; each showing gets its own {@link PdfPreview}, since the tab closes the one it replaces. */
+        volatile byte[] pdf;
+        volatile BufferedImage sketch, sketch1x;
+        volatile double sketchDensity = 2;
+        volatile String sketchMessage;
+        volatile ResultGrid.Cell[] quality, edit;
+        volatile String[] sizes;
+    }
     /** One temp folder for the whole run; each conversion writes its export files in a folder inside it. */
     private Path tempRoot;
     /** The export files of the conversion on show, written once and shared by the size row, drags and Save. */
@@ -86,7 +170,8 @@ public final class App extends JFrame {
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setAppIcon();
         setTransferHandler(dropHandler);
-        fontPanel = new FontPanel(() -> { if (current != null) open(current); }, dropHandler);
+        fontPanel = new FontPanel(this::reconvertAll, dropHandler);
+        filesPanel = new FilesPanel(this::refreshSelection, this::removed, dropHandler);
 
         JButton open = new JButton("Open…");
         open.addActionListener(e -> chooseFile());
@@ -98,8 +183,8 @@ public final class App extends JFrame {
             }
         });
         modeBox.setToolTipText(ResultGrid.MODE_HELP);
-        modeBox.addActionListener(e -> { if (current != null) open(current); });
-        pageBox.addActionListener(e -> showPage());
+        modeBox.addActionListener(e -> reconvertAll());
+        pageBox.addActionListener(e -> { if (!fillingPages) showPage(); });
 
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
         top.add(open);
@@ -109,7 +194,7 @@ public final class App extends JFrame {
         top.add(modeBox);
         animateBox.setToolTipText("Keep every animation frame in the SVG and play them with the document's frame delays "
                 + "(the preview, PDF and AI show frame 1)");
-        animateBox.addActionListener(e -> { if (current != null) open(current); });
+        animateBox.addActionListener(e -> reconvertAll());
         top.add(animateBox);
         top.add(new JLabel("Page:"));
         top.add(pageBox);
@@ -129,6 +214,8 @@ public final class App extends JFrame {
         JLabel busy = new JLabel("Converting…", SwingConstants.CENTER);
         busy.setFont(busy.getFont().deriveFont(18f));
         center.add(busy, "busy");
+        failLabel.setBorder(new EmptyBorder(20, 20, 20, 20));
+        center.add(failLabel, "failed");
 
         for (Export.Format f : Export.Format.values()) {
             ExportIcon ic = new ExportIcon(f);
@@ -148,7 +235,11 @@ public final class App extends JFrame {
         zoom.setBorder(new EmptyBorder(6, 0, 6, 8));
         topRow.add(zoom, BorderLayout.EAST);
         getContentPane().add(topRow, BorderLayout.NORTH);
-        JSplitPane main = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, fontPanel, center);
+        JSplitPane left = new JSplitPane(JSplitPane.VERTICAL_SPLIT, filesPanel, fontPanel);
+        left.setResizeWeight(0.5);
+        left.setContinuousLayout(true);
+        left.setBorder(null);
+        JSplitPane main = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, center);
         main.setResizeWeight(0);
         main.setContinuousLayout(true);
         getContentPane().add(main, BorderLayout.CENTER);
@@ -158,8 +249,8 @@ public final class App extends JFrame {
     }
 
     private JComponent dropHint() {
-        JLabel l = new JLabel("<html><div style='text-align:center'><span style='font-size:20pt'>Drop a Fireworks PNG here</span>"
-                + "<br><br>or use Open… above</div></html>", SwingConstants.CENTER);
+        JLabel l = new JLabel("<html><div style='text-align:center'><span style='font-size:20pt'>Drop Fireworks PNGs here</span>"
+                + "<br><br>or use Open… above. Pick a file in the Files list to see it,<br>or several to combine their results.</div></html>", SwingConstants.CENTER);
         l.setForeground(Color.GRAY);
         JPanel p = new JPanel(new BorderLayout()) {
             @Override protected void paintComponent(Graphics g) {
@@ -195,11 +286,47 @@ public final class App extends JFrame {
         // Tables have their own drop handling, which would refuse files dropped on them.
         tabs.setTransferHandler(dropHandler);
         grid.setTransferHandlerForDrops(dropHandler);
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, grid);
+        // Several files selected: no preview, just a note; the table below combines them.
+        multiLabel.setForeground(Color.GRAY);
+        multiLabel.setBorder(new EmptyBorder(20, 20, 20, 20));
+        topPanel.add(tabs, "tabs");
+        topPanel.add(multiLabel, "multi");
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, topPanel, grid);
         split.setResizeWeight(0.55);
-        tabs.setPreferredSize(new Dimension(900, 420));
+        topPanel.setPreferredSize(new Dimension(900, 420));
         split.setContinuousLayout(true);
         return split;
+    }
+
+    /**
+     * Buttons joined into one segmented bar, like the zoom buttons ([Select All | Clear | Remove]), at the
+     * right of a row.
+     */
+    static JComponent buttonGroup(JButton... buttons) {
+        JPanel bar = new JPanel();
+        bar.setLayout(new BoxLayout(bar, BoxLayout.X_AXIS));
+        bar.setOpaque(false);
+        int h = 0;
+        for (int i = 0; i < buttons.length; i++) {
+            JButton b = buttons[i];
+            b.setFocusable(false);
+            b.putClientProperty("JButton.buttonType", "segmented");
+            b.putClientProperty("JButton.segmentPosition",
+                    buttons.length == 1 ? "only" : i == 0 ? "first" : i == buttons.length - 1 ? "last" : "middle");
+            b.setMargin(new Insets(2, 8, 2, 8));
+            h = Math.max(h, b.getPreferredSize().height);
+        }
+        for (JButton b : buttons) {
+            Dimension d = new Dimension(b.getPreferredSize().width, h);
+            b.setPreferredSize(d); b.setMinimumSize(d); b.setMaximumSize(d);
+            bar.add(b);
+        }
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
+        row.add(bar);
+        // Never narrower than the bar, so the list's side can't be dragged so thin that it clips the buttons.
+        Dimension p = row.getPreferredSize();
+        row.setMinimumSize(p);
+        return row;
     }
 
     /** Zoom out, zoom in, fit and 1:1 (one document pixel per screen pixel); the wheel zooms too, dragging scrolls. */
@@ -371,54 +498,154 @@ public final class App extends JFrame {
     // ---- conversion -------------------------------------------------------------------------
 
     private void chooseFile() {
-        FileDialog fd = new FileDialog(this, "Open a Fireworks PNG", FileDialog.LOAD);
+        FileDialog fd = new FileDialog(this, "Open Fireworks PNGs", FileDialog.LOAD);
         fd.setFilenameFilter((dir, name) -> name.toLowerCase().endsWith(".png"));
+        fd.setMultipleMode(true);
         fd.setVisible(true);
-        if (fd.getFile() != null) open(new File(fd.getDirectory(), fd.getFile()).toPath());
+        List<Path> chosen = new ArrayList<>();
+        for (File f : fd.getFiles()) chosen.add(f.toPath());
+        addFiles(chosen);
     }
 
     private static String esc(String s) { return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }
 
-    public void open(Path file) {
-        current = file;
-        setTitle("Afterglow – " + file.getFileName());
-        cards.show(center, "busy");
-        setExportEnabled(false);
-        status.setText("Converting " + file.getFileName() + "…");
+    public void open(Path file) { addFiles(Collections.singletonList(file)); }
+
+    /**
+     * Adds files to the Files list (a folder adds the PNGs in it), converts the new ones and selects
+     * everything that was added, so one file shows on its own and several show combined. A file already
+     * in the list is selected again rather than added twice; our own exports dragged back in are skipped.
+     */
+    void addFiles(List<Path> files) {
+        List<Path> flat = new ArrayList<>();
+        for (Path f : files) {
+            Path a = f.toAbsolutePath().normalize();
+            if (tempRoot != null && a.startsWith(tempRoot)) continue;
+            if (Files.isDirectory(a)) {
+                try (java.util.stream.Stream<Path> in = Files.list(a)) {
+                    in.filter(x -> x.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".png"))
+                      .sorted().forEach(flat::add);
+                } catch (IOException ignored) { }
+            } else flat.add(a);
+        }
+        List<Doc> pick = new ArrayList<>();
+        for (Path f : flat) {
+            Doc d = null;
+            for (Doc o : filesPanel.all()) if (o.file.equals(f)) d = o;
+            if (d == null) {
+                d = new Doc(f);
+                filesPanel.add(d);
+                convert(d);
+            }
+            if (!pick.contains(d)) pick.add(d);
+        }
+        if (pick.isEmpty()) return;
+        filesPanel.select(pick);
+        refreshSelection();
+    }
+
+    /** Converts one file in the background with the current mode, animation and fonts. */
+    private void convert(Doc d) {
+        int gen = ++d.gen;
+        d.conv = null;
+        d.error = null;
+        if (d.exports != null) d.exports.discard(); // out of date now
+        d.exports = null;
+        d.cache.clear();
+        filesPanel.changed(d);
         SvgConverter.Options opt = new SvgConverter.Options();
         opt.mode = (SvgConverter.Mode) modeBox.getSelectedItem();
         opt.animate = animateBox.isSelected();
-        new SwingWorker<Conversion, Void>() {
-            @Override protected Conversion doInBackground() throws Exception { return Conversion.run(file, opt); }
-            @Override protected void done() {
-                try {
-                    show(get());
-                } catch (Exception ex) {
-                    Throwable c = ex.getCause() != null ? ex.getCause() : ex;
-                    conv = null;
-                    cards.show(center, "empty");
-                    fontPanel.setUsed(java.util.Collections.emptyMap());
-                    status.setText("Could not convert " + file.getFileName());
-                    boolean notFw = c instanceof net.obive.afterglow.NotFireworksException;
-                    String summary = notFw ? ((net.obive.afterglow.NotFireworksException) c).summary
-                                           : "Afterglow couldn't convert this file.";
-                    String detail = c.getMessage() == null ? c.getClass().getSimpleName() : c.getMessage();
-                    JLabel msg = new JLabel("<html><body style='width:360px'><b>" + esc(file.getFileName().toString()) + "</b><br>"
-                            + esc(summary) + "<br><br><span style='color:#808080'>Technical detail: " + esc(detail) + "</span></body></html>");
-                    JOptionPane.showMessageDialog(App.this, msg, notFw ? "Not a Fireworks file" : "Could not convert",
-                            notFw ? JOptionPane.WARNING_MESSAGE : JOptionPane.ERROR_MESSAGE);
-                }
-            }
-        }.execute();
+        converter.submit(() -> {
+            if (d.gen != gen || d.removed) return; // superseded before it started
+            d.running = true;
+            SwingUtilities.invokeLater(() -> filesPanel.changed(d));
+            Conversion c = null;
+            Throwable err = null;
+            try { c = Conversion.run(d.file, opt); } catch (Exception | Error e) { err = e; } finally { d.running = false; }
+            final Conversion done = c;
+            final Throwable failed = err;
+            SwingUtilities.invokeLater(() -> {
+                if (d.gen != gen || d.removed) return;
+                d.conv = done;
+                d.error = failed;
+                d.exports = done == null ? null : new ExportFiles(done);
+                if (done != null) for (Conversion.Page p : done.pages) measurer.submit(() -> measurePage(d, p));
+                filesPanel.changed(d);
+                if (filesPanel.selected().contains(d)) refreshSelection();
+            });
+        });
     }
 
-    private void show(Conversion c) {
-        conv = c;
-        ExportFiles old = exportFiles;
-        exportFiles = new ExportFiles(c);
-        if (old != null) old.discard(); // its exports are out of date now
+    /** Mode, animation or fonts changed: every file is converted again. */
+    private void reconvertAll() {
+        List<Doc> all = filesPanel.all();
+        if (all.isEmpty()) return;
+        for (Doc d : all) convert(d);
+        refreshSelection();
+    }
+
+    /** Files taken off the list. */
+    private void removed(List<Doc> gone) {
+        for (Doc d : gone) {
+            d.removed = true;
+            if (d.exports != null) d.exports.discard();
+            d.exports = null;
+        }
+    }
+
+    /** Shows what is selected in the Files list: nothing, one file, or several combined. */
+    private void refreshSelection() {
+        selectionGen++;
+        List<Doc> sel = filesPanel.selected();
+        if (sel.size() > 1) { showCombined(sel); return; }
+        conv = null;
+        shownDoc = null;
+        pageRows = null;
+        combinedDocs = null;
+        exportFiles = null;
+        setExportEnabled(false);
         pageBox.removeAllItems();
-        for (Conversion.Page p : c.pages) pageBox.addItem(p.title);
+        pageBox.setEnabled(false);
+        topCards.show(topPanel, "tabs");
+        if (sel.isEmpty()) {
+            setTitle("Afterglow");
+            cards.show(center, "empty");
+            fontPanel.setUsed(Collections.emptyMap());
+            status.setText(filesPanel.all().isEmpty() ? " " : "Select a file in the Files list");
+            return;
+        }
+        Doc d = sel.get(0);
+        setTitle("Afterglow – " + d.file.getFileName());
+        if (d.conv != null) { show(d); return; }
+        fontPanel.setUsed(Collections.emptyMap());
+        if (d.error == null) {
+            cards.show(center, "busy");
+            status.setText("Converting " + d.file.getFileName() + "…");
+            return;
+        }
+        Throwable c = d.error;
+        boolean notFw = c instanceof net.obive.afterglow.NotFireworksException;
+        String summary = notFw ? ((net.obive.afterglow.NotFireworksException) c).summary : "Afterglow couldn't convert this file.";
+        String detail = c.getMessage() == null ? c.getClass().getSimpleName() : c.getMessage();
+        failLabel.setText("<html><body style='width:420px'><span style='font-size:14pt'><b>" + esc(d.file.getFileName().toString())
+                + "</b></span><br><br>" + esc(summary) + "<br><br><span style='color:#808080'>Technical detail: " + esc(detail) + "</span></body></html>");
+        cards.show(center, "failed");
+        status.setText("Could not convert " + d.file.getFileName());
+    }
+
+    private void show(Doc d) {
+        Conversion c = d.conv;
+        conv = c;
+        shownDoc = d;
+        exportFiles = d.exports;
+        fillingPages = true;
+        try {
+            pageBox.removeAllItems();
+            for (Conversion.Page p : c.pages) pageBox.addItem(p.title);
+        } finally {
+            fillingPages = false;
+        }
         pageBox.setEnabled(c.pages.size() > 1);
 
         showPage();
@@ -428,21 +655,16 @@ public final class App extends JFrame {
 
     private void showPage() {
         Conversion.Page p = page();
-        if (p == null) return;
+        if (p == null || shownDoc == null) return;
         setOriginalFor(p);
         setSvgPreview(null);
         setSketch(null, 2, null);
         setPdf(null);
+        shownPdfBytes = null;
         svgView.setMessage("Preparing the SVG…");
         pdfView.setMessage("Preparing the PDF…");
         sketchView.setMessage(SketchTool.find() == null ? NEEDS_SKETCH
             : p.showsFlattened ? "Waiting for Sketch to draw it…" : "Sketch draws only the page Fireworks saved an image of");
-        new SwingWorker<BlendPreview, Void>() { // splitting the drawing for blend modes takes a moment
-            @Override protected BlendPreview doInBackground() throws Exception { return BlendPreview.prepare(p.svg); }
-            @Override protected void done() {
-                try { if (page() == p) setSvgPreview(get()); } catch (Exception ignored) { }
-            }
-        }.execute();
         List<ResultGrid.Row> found = ResultGrid.rowsFor(p, fontPanel::has);
         fontPanel.setUsed(p.fonts);
         long problems = found.stream().filter(r -> r.cells[1].level != ResultGrid.Level.OK || r.cells[2].level != ResultGrid.Level.OK).count();
@@ -456,138 +678,391 @@ public final class App extends JFrame {
         rows.add(ResultGrid.modeRow((SvgConverter.Mode) modeBox.getSelectedItem(), p));
         rows.addAll(found);
         grid.setRows(rows, problems == 0 ? "Everything converted" : "Not converted exactly (" + problems + ")");
-        measureSizes(p, sizeRow);
-        measureQuality(p, qualityRow, found);
-        measureEditability(p, editRow);
+        pageRows = new ResultGrid.Row[]{sizeRow, qualityRow, editRow};
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, Integer> e : p.stats.entrySet()) sb.append(e.getValue()).append(' ').append(e.getKey()).append(", ");
         status.setText(conv.source.getFileName() + ": " + (sb.length() > 2 ? sb.substring(0, sb.length() - 2) : "empty")
                 + "  ·  preview drawn with JSVG; browsers and Illustrator may differ slightly");
+        Doc d = shownDoc;
+        paintPage(d, p);
+        // Still waiting its turn in the queue: measure it now, since it's on show.
+        if (!d.cache(p).started.get())
+            new Thread(() -> measurePage(d, p), "measure-shown") {{ setDaemon(true); }}.start();
+    }
+
+    /** Puts what has been worked out for the page on show into the table and the previews. */
+    private void paintPage(Doc d, Conversion.Page p) {
+        if (shownDoc != d || page() != p || pageRows == null) return;
+        PageCache pc = d.cache(p);
+        if (pc.sizes != null) grid.setSizes(pageRows[0], pc.sizes);
+        if (pc.quality != null) grid.setCells(pageRows[1], pc.quality);
+        if (pc.edit != null) grid.setCells(pageRows[2], pc.edit);
+        if (pc.svg != null && shownSvg != pc.svg) setSvgPreview(pc.svg);
+        byte[] pdf = pc.pdf;
+        if (pdf != null && shownPdfBytes != pdf) {
+            shownPdfBytes = pdf;
+            try { setPdf(new PdfPreview(pdf)); } catch (IOException e) { pdfView.setMessage("Could not show the PDF"); }
+        }
+        if (pc.sketch != null) { if (shownSketch != pc.sketch) setSketch(pc.sketch, pc.sketchDensity, pc.sketch1x); }
+        else if (pc.sketchMessage != null) sketchView.setMessage(pc.sketchMessage);
+    }
+
+    /** A page has more results: update the Files list, and the table if the page or a selection with it is on show. */
+    private void measured(Doc d, Conversion.Page p) {
+        filesPanel.changed(d);
+        paintPage(d, p);
+        if (combinedDocs != null && combinedDocs.contains(d)) fillCombined();
     }
 
     /**
-     * How closely each export matches Fireworks' own image of the page. SVG and PDF are drawn here and
-     * compared; so is the Sketch export when Sketch is installed (drawn by its sketchtool). Illustrator and
-     * Affinity can't be drawn here, so they get a count of the items each approximates (from the table's rows).
+     * Works out one page's previews and table rows, off the Swing thread, keeping them in the page's cache:
+     * the SVG preview, editability, the size of every export (writing the exports, ready for dragging), then how
+     * closely the SVG, PDF and (when Sketch is installed) the Sketch export match Fireworks' own image. Each step
+     * is shown as soon as it is done. Runs once per page; stops if the file is converted again or removed.
      */
-    private void measureQuality(Conversion.Page p, ResultGrid.Row row, List<ResultGrid.Row> found) {
-        final java.awt.image.BufferedImage ref = conv.flattened;
-        final Conversion c = conv;
-        final String svgText = svgFor(p, Export.Format.SVG);
-        new Thread(() -> {
-            ResultGrid.Cell[] out = new ResultGrid.Cell[7];
-            out[0] = new ResultGrid.Cell(ResultGrid.Level.INFO, "reference");
+    private void measurePage(Doc d, Conversion.Page p) {
+        PageCache pc = d.cache(p);
+        if (!pc.started.compareAndSet(false, true)) return;
+        final Conversion c = d.conv;
+        final ExportFiles files = d.exports;
+        final int gen = d.gen;
+        if (c == null || files == null || !c.pages.contains(p)) return;
+        java.util.function.BooleanSupplier stale = () -> d.gen != gen || d.removed;
+        Runnable update = () -> SwingUtilities.invokeLater(() -> measured(d, p));
+        Export.Format[] fs = Export.Format.values();
+        try {
+            try { pc.svg = BlendPreview.prepare(p.svg); } catch (Exception | Error ignored) { } // splitting for blend modes takes a moment
+            update.run();
+            if (stale.getAsBoolean()) return;
+
+            pc.edit = Editability.cells(c, p);
+            update.run();
+
+            // Sizes. Each export is written once, into the conversion's temp folder, and kept there: dragging an
+            // icon out or saving hands over the same file instead of writing it again.
+            String[] sizes = new String[fs.length];
+            java.util.Arrays.fill(sizes, "measuring…");
+            long[] raw = new long[fs.length], gz = new long[fs.length];
+            java.util.Arrays.fill(raw, -1);
+            java.util.Arrays.fill(gz, -1);
+            for (int k = 0; k < fs.length; k++) {
+                if (stale.getAsBoolean()) return;
+                try {
+                    byte[] b = Files.readAllBytes(fs[k] == Export.Format.PNG ? c.source : files.get(fs[k], p));
+                    raw[k] = b.length;
+                    gz[k] = gzipSize(b);
+                    sizes[k] = human(raw[k]) + " (" + human(gz[k]) + ")" + (fs[k].wholeDocument() ? " (whole document)" : "");
+                } catch (Exception | Error e) {
+                    sizes[k] = "unknown";
+                }
+                pc.sizes = sizes.clone();
+                update.run();
+            }
+            pc.raw = raw;
+            pc.gz = gz;
+
+            // Match with Fireworks.
+            ResultGrid.Cell[] q = new ResultGrid.Cell[fs.length];
+            q[0] = new ResultGrid.Cell(ResultGrid.Level.INFO, "reference");
+            Path pdfFile = null;
+            try { pdfFile = files.get(Export.Format.PDF, p); pc.pdf = Files.readAllBytes(pdfFile); } catch (Exception | Error ignored) { }
+            BufferedImage ref = c.flattened;
             if (ref == null || !p.showsFlattened) {
                 ResultGrid.Cell none = new ResultGrid.Cell(ResultGrid.Level.INFO, "no Fireworks image of this page to compare");
-                for (int i = 1; i < out.length; i++) out[i] = none;
-                SwingUtilities.invokeLater(() -> grid.setCells(row, out));
-                showPdf(p);
+                for (int k = 1; k < q.length; k++) q[k] = none;
+                pc.quality = q;
                 return;
             }
+            List<ResultGrid.Row> found = ResultGrid.rowsFor(p, fontPanel::has);
             int w = ref.getWidth(), h = ref.getHeight();
-            double svg = -1;
-            try {
-                svg = Quality.match(ref, Quality.renderSvg(svgText, w, h));
-                out[1] = Quality.cell(svg, "");
-            } catch (Exception | Error e) {
-                out[1] = new ResultGrid.Cell(ResultGrid.Level.INFO, "could not be measured");
-            }
-            for (int k = 3; k < out.length; k++) out[k] = ResultGrid.lookEstimate(found, k);
-            out[2] = new ResultGrid.Cell(ResultGrid.Level.INFO, "measuring…");
-            SwingUtilities.invokeLater(() -> grid.setCells(row, out.clone()));
-            try {
-                Path tmp = Files.createTempFile("afterglow-quality", ".pdf");
-                try {
-                    Export.writePdf(p.pdfSvg(), p.title, tmp);
-                    BufferedImage pdf = Quality.renderPdf(tmp, w, h);
-                    out[2] = Quality.cell(Quality.match(ref, pdf), "");
-                    PdfPreview view = new PdfPreview(Files.readAllBytes(tmp));
-                    SwingUtilities.invokeLater(() -> { if (page() == p) setPdf(view); else view.close(); });
-                } finally {
-                    Files.deleteIfExists(tmp);
-                }
-            } catch (Exception | Error e) {
-                out[2] = new ResultGrid.Cell(ResultGrid.Level.INFO, "could not be measured");
-            }
-            if (SketchTool.find() != null) {
+            for (int k = 3; k < q.length; k++) q[k] = ResultGrid.lookEstimate(found, k);
+            q[2] = new ResultGrid.Cell(ResultGrid.Level.INFO, "measuring…");
+            try { q[1] = Quality.cell(Quality.match(ref, Quality.renderSvg(svgFor(p, Export.Format.SVG), w, h)), ""); }
+            catch (Exception | Error e) { q[1] = new ResultGrid.Cell(ResultGrid.Level.INFO, "could not be measured"); }
+            pc.quality = q.clone();
+            update.run();
+            if (stale.getAsBoolean()) return;
+            try { q[2] = Quality.cell(Quality.match(ref, Quality.renderPdf(pdfFile, w, h)), ""); }
+            catch (Exception | Error e) { q[2] = new ResultGrid.Cell(ResultGrid.Level.INFO, "could not be measured"); }
+            pc.quality = q.clone();
+            update.run();
+            if (SketchTool.find() != null && !stale.getAsBoolean()) {
                 // Sketch installed: draw the Sketch export with Sketch itself and compare it like the SVG and PDF.
-                ResultGrid.Cell estimate = out[4];
-                out[4] = new ResultGrid.Cell(ResultGrid.Level.INFO, "measuring with Sketch…");
-                SwingUtilities.invokeLater(() -> { if (page() == p) sketchView.setMessage("Sketch is drawing it…"); });
-                SwingUtilities.invokeLater(() -> grid.setCells(row, out.clone()));
+                ResultGrid.Cell estimate = q[4];
+                q[4] = new ResultGrid.Cell(ResultGrid.Level.INFO, "measuring with Sketch…");
+                pc.sketchMessage = "Sketch is drawing it…";
+                pc.quality = q.clone();
+                update.run();
                 try {
                     BufferedImage[] sk = SketchTool.render(c);
-                    if (sk == null) out[4] = estimate;
+                    if (sk == null) q[4] = estimate;
                     else {
-                        out[4] = Quality.cell(Quality.match(ref, sk[0]), "");
-                        BufferedImage show = sk[1] != null ? sk[1] : sk[0];
-                        double density = sk[1] != null ? 2 : 1;
-                        SwingUtilities.invokeLater(() -> {
-                            if (page() == p) setSketch(show, density, sk[0]);
-                        });
+                        q[4] = Quality.cell(Quality.match(ref, sk[0]), "");
+                        pc.sketchDensity = sk[1] != null ? 2 : 1;
+                        pc.sketch1x = sk[0];
+                        pc.sketch = sk[1] != null ? sk[1] : sk[0];
                     }
                 } catch (Exception | Error e) {
-                    out[4] = estimate;
-                    String why = "Sketch couldn't draw it: " + e.getMessage();
-                    SwingUtilities.invokeLater(() -> { if (page() == p) sketchView.setMessage(why); });
+                    q[4] = estimate;
+                    pc.sketchMessage = "Sketch couldn't draw it: " + e.getMessage();
                 }
             }
-            SwingUtilities.invokeLater(() -> grid.setCells(row, out));
-        }, "measure-quality") {{ setDaemon(true); setPriority(MIN_PRIORITY); }}.start();
-    }
-
-    /** The PDF export for the PDF tab, for pages without a Fireworks image to compare. */
-    private void showPdf(Conversion.Page p) {
-        try {
-            Path tmp = Files.createTempFile("afterglow-preview", ".pdf");
-            try {
-                Export.writePdf(p.pdfSvg(), p.title, tmp);
-                PdfPreview view = new PdfPreview(Files.readAllBytes(tmp));
-                SwingUtilities.invokeLater(() -> { if (page() == p) setPdf(view); else view.close(); });
-            } finally {
-                Files.deleteIfExists(tmp);
-            }
-        } catch (Exception | Error e) {
-            // the tab stays empty
+            pc.quality = q;
+        } finally {
+            pc.done = true;
+            update.run();
         }
     }
 
-    /** How much of each export stays editable (Editability), worked out off the Swing thread. */
-    private void measureEditability(Conversion.Page p, ResultGrid.Row row) {
-        final Conversion c = conv;
-        new Thread(() -> {
-            ResultGrid.Cell[] out = Editability.cells(c, p);
-            SwingUtilities.invokeLater(() -> grid.setCells(row, out));
-        }, "measure-editability") {{ setDaemon(true); setPriority(MIN_PRIORITY); }}.start();
+    // ---- several files selected ------------------------------------------------------------------
+
+    /** The selected files that have converted, in list order. */
+    private List<Doc> readySelection() {
+        List<Doc> out = new ArrayList<>();
+        for (Doc d : filesPanel.selected()) if (d.conv != null && d.exports != null) out.add(d);
+        return out;
     }
 
-    /** Sizes of the original and each export, plain and gzip-compressed, measured off the Swing thread. */
-    private void measureSizes(Conversion.Page p, ResultGrid.Row row) {
-        final String svgText = svgFor(p, Export.Format.SVG);
-        final Path src = conv.source;
-        final ExportFiles files = exportFiles;
-        new Thread(() -> {
-            String[] out = new String[7];
-            try {
-                byte[] png = Files.readAllBytes(src);
-                byte[] svg = svgText.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                out[0] = sizeText(png);
-                out[1] = sizeText(svg);
-                SwingUtilities.invokeLater(() -> grid.setSizes(row, new String[]{out[0], out[1], "measuring…", "measuring…", "measuring…", "measuring…", "measuring…"}));
-                // Each export is written once, into the conversion's temp folder, and kept there: dragging an
-                // icon out or saving hands over the same file instead of writing it again.
-                files.get(Export.Format.SVG, p);
-                Export.Format[] fs = {Export.Format.PDF, Export.Format.AI, Export.Format.SKETCH,
-                        Export.Format.AFFINITY, Export.Format.AFFINITY_SCRIPT};
-                for (int i = 0; i < fs.length; i++) {
-                    if (exportFiles != files) return; // another file or font set is on show now
-                    out[i + 2] = sizeText(Files.readAllBytes(files.get(fs[i], p))) + (fs[i].wholeDocument() ? " (whole document)" : "");
-                }
-            } catch (Exception | Error e) {
-                for (int i = 0; i < out.length; i++) if (out[i] == null) out[i] = "unknown";
+    /**
+     * Several files selected: one table that combines their rows (every page of each file), with sizes added
+     * up and match and editability averaged; the export icons hand over the exports of all of them.
+     */
+    private void showCombined(List<Doc> sel) {
+        conv = null;
+        shownDoc = null;
+        exportFiles = null;
+        pageBox.removeAllItems();
+        pageBox.setEnabled(false);
+        List<Doc> ready = new ArrayList<>();
+        int waiting = 0, failed = 0;
+        for (Doc d : sel) {
+            if (d.conv != null && d.exports != null) ready.add(d);
+            else if (d.error != null) failed++;
+            else waiting++;
+        }
+        setTitle("Afterglow – " + sel.size() + " files");
+        multiLabel.setText("<html><div style='text-align:center'><span style='font-size:16pt'>" + sel.size() + " files selected</span><br><br>"
+                + "The table below combines their results, and the export icons save or drag out the exports of all of them.<br>"
+                + "Select a single file to preview it."
+                + (waiting > 0 ? "<br><br>Still converting " + waiting + (waiting == 1 ? " file" : " files") + "; it joins the table when done." : "")
+                + (failed > 0 ? "<br><br>" + failed + (failed == 1 ? " file" : " files") + " could not be converted and " + (failed == 1 ? "is" : "are") + " left out." : "")
+                + "</div></html>");
+        topCards.show(topPanel, "multi");
+        cards.show(center, "result");
+        setExportEnabled(!ready.isEmpty());
+
+        Map<String, Boolean> fonts = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        List<String> labels = new ArrayList<>();
+        List<List<ResultGrid.Row>> sets = new ArrayList<>();
+        SvgConverter.Mode mode = (SvgConverter.Mode) modeBox.getSelectedItem();
+        for (Doc d : ready) {
+            for (int i = 0; i < d.conv.pages.size(); i++) {
+                Conversion.Page p = d.conv.pages.get(i);
+                fonts.putAll(p.fonts);
+                List<ResultGrid.Row> rows = new ArrayList<>();
+                rows.add(ResultGrid.modeRow(mode, p));
+                rows.addAll(ResultGrid.rowsFor(p, fontPanel::has));
+                sets.add(rows);
+                labels.add(d.file.getFileName() + (d.conv.pages.size() > 1 ? " page " + (i + 1) : ""));
             }
-            SwingUtilities.invokeLater(() -> grid.setSizes(row, out));
-        }, "measure-sizes") {{ setDaemon(true); setPriority(MIN_PRIORITY); }}.start();
+        }
+        fontPanel.setUsed(fonts);
+        List<ResultGrid.Row> found = mergeRows(labels, sets);
+        long problems = found.stream().filter(r -> !r.item.endsWith(" mode"))
+                .filter(r -> r.cells[1].level != ResultGrid.Level.OK || r.cells[2].level != ResultGrid.Level.OK).count();
+        List<ResultGrid.Row> rows = new ArrayList<>();
+        ResultGrid.Row sizeRow = ResultGrid.sizeRow();
+        ResultGrid.Row qualityRow = ResultGrid.qualityRow();
+        ResultGrid.Row editRow = ResultGrid.editabilityRow();
+        rows.add(sizeRow);
+        rows.add(qualityRow);
+        rows.add(editRow);
+        rows.addAll(found);
+        String n = ready.size() + " of " + sel.size() + " files";
+        grid.setRows(rows, (problems == 0 ? "Everything converted" : "Not converted exactly (" + problems + ")") + " · " + n);
+        status.setText(sel.size() + " files selected" + (waiting > 0 ? ", " + waiting + " still converting" : "")
+                + (failed > 0 ? ", " + failed + " could not be converted" : ""));
+        pageRows = null;
+        combinedDocs = ready;
+        combinedRows = new ResultGrid.Row[]{sizeRow, qualityRow, editRow};
+        combinedFound = found;
+        fillCombined();
+    }
+
+    /**
+     * Fills the combined table's measured rows from the pages measured so far: sizes added up (the original and
+     * whole-document formats once per file), match and editability averaged. Marked "so far" until every page is in.
+     */
+    private void fillCombined() {
+        if (combinedDocs == null || combinedRows == null) return;
+        Export.Format[] fs = Export.Format.values();
+        int pages = 0, measuredPages = 0;
+        double[] eSum = new double[fs.length], qSum = new double[fs.length];
+        int[] eN = new int[fs.length], qN = new int[fs.length];
+        long[] raw = new long[fs.length], gz = new long[fs.length];
+        boolean anyCompared = false;
+        for (Doc d : combinedDocs) {
+            Conversion c = d.conv;
+            if (c == null) continue;
+            for (int i = 0; i < c.pages.size(); i++) {
+                pages++;
+                Conversion.Page p = c.pages.get(i);
+                PageCache pc = d.cache.get(p);
+                if (pc == null || !pc.done) continue;
+                measuredPages++;
+                boolean firstPage = i == 0;
+                if (pc.edit != null)
+                    for (int k = 1; k < fs.length; k++)
+                        if ((k <= 2 || firstPage) && pc.edit[k].fraction >= 0) { eSum[k] += pc.edit[k].fraction; eN[k]++; }
+                if (pc.raw != null)
+                    for (int k = 0; k < fs.length; k++) {
+                        if ((fs[k] == Export.Format.PNG || fs[k].wholeDocument()) && !firstPage) continue;
+                        if (pc.raw[k] >= 0) { raw[k] += pc.raw[k]; gz[k] += pc.gz[k]; }
+                    }
+                if (pc.quality != null && p.showsFlattened && c.flattened != null) {
+                    anyCompared = true;
+                    for (int k : new int[]{1, 2, 4})
+                        if (pc.quality[k].fraction >= 0) { qSum[k] += pc.quality[k].fraction; qN[k]++; }
+                }
+            }
+        }
+        boolean complete = measuredPages == pages;
+        String sofar = complete ? "" : " so far";
+        ResultGrid.Cell wait = new ResultGrid.Cell(ResultGrid.Level.INFO, "measuring…");
+        String[] sizes = new String[fs.length];
+        ResultGrid.Cell[] edit = new ResultGrid.Cell[fs.length], q = new ResultGrid.Cell[fs.length];
+        for (int k = 0; k < fs.length; k++)
+            sizes[k] = measuredPages == 0 ? "measuring…" : human(raw[k]) + " (" + human(gz[k]) + ") total" + sofar;
+        edit[0] = new ResultGrid.Cell(ResultGrid.Level.INFO, "the Fireworks files");
+        for (int k = 1; k < fs.length; k++) edit[k] = eN[k] == 0 ? wait : Editability.cell(eSum[k] / eN[k], " on average" + sofar);
+        q[0] = new ResultGrid.Cell(ResultGrid.Level.INFO, "reference");
+        ResultGrid.Cell none = new ResultGrid.Cell(ResultGrid.Level.INFO, "no Fireworks image to compare");
+        for (int k = 1; k < fs.length; k++) {
+            if (k == 1 || k == 2 || (k == 4 && qN[4] > 0)) {
+                q[k] = qN[k] > 0 ? Quality.cell(qSum[k] / qN[k], " on average" + sofar) : complete && !anyCompared ? none : complete ? new ResultGrid.Cell(ResultGrid.Level.INFO, "could not be measured") : wait;
+            } else q[k] = ResultGrid.lookEstimate(combinedFound, k);
+        }
+        grid.setSizes(combinedRows[0], sizes);
+        grid.setCells(combinedRows[1], q);
+        grid.setCells(combinedRows[2], edit);
+    }
+
+    /**
+     * Merges the rows of several files into one table: rows with the same item become one row showing the
+     * worst result any file had in each format, and naming the files it came from.
+     */
+    private static List<ResultGrid.Row> mergeRows(List<String> labels, List<List<ResultGrid.Row>> sets) {
+        Map<String, ResultGrid.Cell[]> cells = new java.util.LinkedHashMap<>();
+        Map<String, java.util.LinkedHashSet<String>> from = new java.util.HashMap<>();
+        Map<String, String> firstWhere = new java.util.HashMap<>();
+        for (int i = 0; i < sets.size(); i++) {
+            for (ResultGrid.Row r : sets.get(i)) {
+                ResultGrid.Cell[] have = cells.get(r.item);
+                if (have == null) {
+                    cells.put(r.item, r.cells.clone());
+                    firstWhere.put(r.item, r.where);
+                    from.put(r.item, new java.util.LinkedHashSet<>());
+                } else {
+                    for (int c = 0; c < have.length && c < r.cells.length; c++)
+                        if (rank(r.cells[c].level) > rank(have[c].level)) have[c] = r.cells[c];
+                }
+                from.get(r.item).add(labels.get(i));
+            }
+        }
+        List<ResultGrid.Row> out = new ArrayList<>();
+        for (Map.Entry<String, ResultGrid.Cell[]> e : cells.entrySet()) {
+            List<String> names = new ArrayList<>(from.get(e.getKey()));
+            String where;
+            if (e.getKey().endsWith(" mode")) where = firstWhere.get(e.getKey());
+            else if (names.size() == 1) {
+                String w = firstWhere.get(e.getKey());
+                where = names.get(0) + (w == null || w.isEmpty() ? "" : " · " + w);
+            } else {
+                where = "in " + names.size() + ": " + String.join(", ", names.subList(0, Math.min(3, names.size())))
+                        + (names.size() > 3 ? ", …" : "");
+            }
+            out.add(new ResultGrid.Row(e.getKey(), where, e.getValue()));
+        }
+        return out;
+    }
+
+    private static int rank(ResultGrid.Level l) {
+        switch (l) {
+            case LOST: return 3;
+            case APPROX: return 2;
+            case OK: return 1;
+            default: return 0;
+        }
+    }
+
+    /** Every export file of one format for a file: the original, one per page, or one for the whole document. */
+    private List<File> exportsOf(Doc d, Export.Format f) throws IOException {
+        if (f == Export.Format.PNG) return Collections.singletonList(d.file.toFile());
+        if (f.wholeDocument()) return Collections.singletonList(d.exports.get(f, d.conv.pages.get(0)).toFile());
+        List<File> out = new ArrayList<>();
+        for (Conversion.Page p : d.conv.pages) out.add(d.exports.get(f, p).toFile());
+        return out;
+    }
+
+    /** What an export icon hands over: the page on show for one file, or every export of every selected file. */
+    private List<File> exportFilesFor(Export.Format f) throws IOException {
+        if (conv != null) return Collections.singletonList(exportTemp(f));
+        List<File> out = new ArrayList<>();
+        for (Doc d : readySelection()) out.addAll(exportsOf(d, f));
+        return out;
+    }
+
+    private static long gzipSize(byte[] b) throws IOException {
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.GZIPOutputStream gz = new java.util.zip.GZIPOutputStream(bo) {{ def.setLevel(9); }}) { gz.write(b); }
+        return bo.size();
+    }
+
+    /** Saves one format's exports of every selected file into a folder the user picks. */
+    private void saveAllAs(Export.Format f) {
+        List<File> files;
+        try {
+            files = exportFilesFor(f);
+        } catch (IOException | RuntimeException ex) {
+            JOptionPane.showMessageDialog(this, "Could not export: " + ex.getMessage(), "Save failed", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        if (files.isEmpty()) return;
+        File dir = chooseFolder("Choose a folder for the " + files.size() + " " + f.description + (files.size() == 1 ? "" : "s"));
+        if (dir == null) return;
+        List<String> clash = new ArrayList<>();
+        for (File src : files) if (new File(dir, src.getName()).exists()) clash.add(src.getName());
+        if (!clash.isEmpty() && JOptionPane.showConfirmDialog(this,
+                clash.size() + (clash.size() == 1 ? " file already exists" : " files already exist") + " in " + dir.getName() + ":\n"
+                        + String.join("\n", clash.subList(0, Math.min(8, clash.size()))) + (clash.size() > 8 ? "\n…" : "") + "\n\nReplace "
+                        + (clash.size() == 1 ? "it?" : "them?"),
+                "Replace files?", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+        try {
+            for (File src : files)
+                Files.copy(src.toPath(), new File(dir, src.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            status.setText("Saved " + files.size() + " file" + (files.size() == 1 ? "" : "s") + " in " + dir);
+        } catch (IOException | RuntimeException ex) {
+            JOptionPane.showMessageDialog(this, "Could not save: " + ex.getMessage(), "Save failed", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private File chooseFolder(String title) {
+        if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac")) {
+            System.setProperty("apple.awt.fileDialogForDirectories", "true");
+            try {
+                FileDialog fd = new FileDialog(this, title, FileDialog.LOAD);
+                Doc first = filesPanel.selected().isEmpty() ? null : filesPanel.selected().get(0);
+                if (first != null && first.file.getParent() != null) fd.setDirectory(first.file.getParent().toString());
+                fd.setVisible(true);
+                return fd.getFile() == null ? null : new File(fd.getDirectory(), fd.getFile());
+            } finally {
+                System.setProperty("apple.awt.fileDialogForDirectories", "false");
+            }
+        }
+        JFileChooser fc = new JFileChooser();
+        fc.setDialogTitle(title);
+        fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        return fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION ? fc.getSelectedFile() : null;
     }
 
     private static String sizeText(byte[] b) throws IOException {
@@ -709,7 +1184,7 @@ public final class App extends JFrame {
     }
 
     private void saveAs(Export.Format f) {
-        if (conv == null) return;
+        if (conv == null) { saveAllAs(f); return; }
         FileDialog fd = new FileDialog(this, "Save " + f.description, FileDialog.SAVE);
         fd.setDirectory(conv.source.toAbsolutePath().getParent().toString());
         fd.setFile(exportName(f));
@@ -770,12 +1245,14 @@ public final class App extends JFrame {
                 @SuppressWarnings("unchecked")
                 List<File> files = (List<File>) s.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
                 if (files.isEmpty()) return false;
-                List<Path> fonts = new ArrayList<>();
-                for (File f : files) if (FontPanel.isFontFile(f.toPath())) fonts.add(f.toPath());
-                if (!fonts.isEmpty()) { fontPanel.addFonts(fonts, true); return true; }
+                // Font files go to the font list; everything else goes in the Files list.
+                List<Path> fonts = new ArrayList<>(), docs = new ArrayList<>();
+                for (File f : files) (FontPanel.isFontFile(f.toPath()) ? fonts : docs).add(f.toPath());
                 // Ignore drops of our own exports back onto the window.
-                if (tempRoot != null && files.get(0).toPath().startsWith(tempRoot)) return false;
-                open(files.get(0).toPath());
+                if (tempRoot != null) docs.removeIf(p -> p.toAbsolutePath().startsWith(tempRoot));
+                if (fonts.isEmpty() && docs.isEmpty()) return false;
+                if (!fonts.isEmpty()) fontPanel.addFonts(fonts, true); // converts the listed files again
+                if (!docs.isEmpty()) SwingUtilities.invokeLater(() -> addFiles(docs));
                 return true;
             } catch (UnsupportedFlavorException | IOException e) {
                 return false;
@@ -1241,7 +1718,8 @@ public final class App extends JFrame {
                 @Override public int getSourceActions(JComponent c) { return COPY; }
                 @Override protected Transferable createTransferable(JComponent c) {
                     try {
-                        File f = exportTemp(format);
+                        List<File> f = exportFilesFor(format);
+                        if (f.isEmpty()) return null;
                         draggingOut = true;
                         return new FileTransferable(f);
                     } catch (IOException | RuntimeException ex) {
@@ -1289,6 +1767,7 @@ public final class App extends JFrame {
     static final class FileTransferable implements Transferable {
         private final List<File> files;
         FileTransferable(File f) { files = Collections.singletonList(f); }
+        FileTransferable(List<File> f) { files = new ArrayList<>(f); }
         @Override public DataFlavor[] getTransferDataFlavors() { return new DataFlavor[]{DataFlavor.javaFileListFlavor}; }
         @Override public boolean isDataFlavorSupported(DataFlavor f) { return DataFlavor.javaFileListFlavor.equals(f); }
         @Override public Object getTransferData(DataFlavor f) throws UnsupportedFlavorException {
@@ -1356,11 +1835,15 @@ public final class App extends JFrame {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_OPEN_FILE)) {
                 // Files dropped on the Dock icon or opened with the app on macOS.
                 Desktop.getDesktop().setOpenFileHandler(e -> {
-                    if (!e.getFiles().isEmpty()) SwingUtilities.invokeLater(() -> app.open(e.getFiles().get(0).toPath()));
+                    List<Path> files = new ArrayList<>();
+                    for (File f : e.getFiles()) files.add(f.toPath());
+                    SwingUtilities.invokeLater(() -> app.addFiles(files));
                 });
             }
             app.setVisible(true);
-            for (String a : args) if (!a.startsWith("-")) { app.open(new File(a).toPath()); break; }
+            List<Path> files = new ArrayList<>();
+            for (String a : args) if (!a.startsWith("-")) files.add(new File(a).toPath());
+            if (!files.isEmpty()) app.addFiles(files);
         });
     }
 }
