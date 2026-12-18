@@ -48,6 +48,57 @@ PDF in Preview:
 
 <img src="docs/native/pdf-preview.png" width="1500" alt="The converted PDF open in macOS Preview">
 
+## Download and install
+
+Every push to `main` makes a new [release](https://github.com/idontusenumbers/afterglow/releases/latest).
+Each app bundles its own Java runtime, so you don't need Java installed.
+
+| File | For |
+| --- | --- |
+| `Afterglow-X.Y.Z-mac.dmg` | macOS on Apple silicon |
+| `Afterglow-X.Y.Z-windows.zip` | Windows |
+| `Afterglow-X.Y.Z-linux.tar.gz` | Linux |
+| `afterglow-X.Y.Z.zip` | Any OS with Java 17 or newer; also the command line |
+
+### macOS
+
+Afterglow is not signed or notarized with an Apple Developer certificate, so macOS blocks it the first
+time with a warning that Apple could not verify it is free of malware. To install and open it:
+
+1. Open the .dmg and drag Afterglow to Applications.
+2. Open Afterglow from Applications. macOS refuses; click Done (not Move to Trash).
+3. Open System Settings > Privacy & Security, scroll down to the line saying Afterglow was blocked,
+   and click Open Anyway. Confirm with your password, then click Open Anyway once more.
+
+After that it opens normally. On macOS 14 and older you can instead right-click (Control-click) the
+app, choose Open, and click Open in the dialog.
+
+If macOS instead says Afterglow "is damaged and can't be opened", or Open Anyway doesn't appear, remove
+the download quarantine flag in Terminal and open it again:
+
+```
+xattr -dr com.apple.quarantine /Applications/Afterglow.app
+```
+
+### Windows
+
+Unzip the whole folder somewhere (for example your Documents or `C:\Program Files`) and run
+`Afterglow.exe` inside it; keep the other files next to it. The app is not code-signed, so SmartScreen
+may show "Windows protected your PC" the first time: click More info, then Run anyway. If Windows
+blocks the zip itself, right-click it before unzipping, choose Properties, tick Unblock and click OK.
+
+### Linux
+
+```
+tar -xzf Afterglow-X.Y.Z-linux.tar.gz
+./Afterglow/bin/Afterglow
+```
+
+### Any OS with Java
+
+Unzip `afterglow-X.Y.Z.zip` and run `bin/afterglow` (`bin\afterglow.bat` on Windows). With no
+arguments it opens the window; with arguments it is the [command line](#command-line).
+
 ## Desktop app
 
 Drop a Fireworks PNG onto the window (or the Dock icon, or use Open…). It shows:
@@ -114,8 +165,7 @@ gradlew.bat packageWindowsInstaller   # a Setup .exe; needs the WiX toolset inst
 ./gradlew run                         # just open the window from source
 ```
 
-The app is not code-signed. On macOS, the first time, right-click the app and choose Open (or allow
-it in System Settings > Privacy & Security). Windows SmartScreen may ask once too.
+The app is not code-signed: see [Download and install](#download-and-install) for opening it the first time.
 
 ## Command line
 
