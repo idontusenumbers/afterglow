@@ -10,6 +10,8 @@
 #   Afterglow-X.Y.Z-windows.zip       Windows app folder with Afterglow.exe
 #   Afterglow-X.Y.Z-linux.tar.gz      Linux app folder
 #   afterglow-X.Y.Z.zip               cross-platform start scripts + jars (needs Java 17+)
+#   SHA256SUMS                        checksums of the files above; the app's updater refuses a download
+#                                     that doesn't match (src/main/java/net/obive/afterglow/update)
 # Each package bundles its own Java runtime.
 
 name: Build and release
@@ -121,6 +123,11 @@ jobs:
           pattern: package-*
           path: dist
           merge-multiple: true
+      # The in-app updater downloads the package for its OS from the latest release and checks it against this.
+      - name: Write checksums
+        run: |
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          cat dist/SHA256SUMS
       # Notes: every commit since the previous release (its subject, and its body indented under it),
       # then the downloads. Merge commits and the Co-Authored-By lines are left out.
       - name: Write release notes

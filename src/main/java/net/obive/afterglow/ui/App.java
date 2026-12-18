@@ -151,6 +151,25 @@ public final class App extends JFrame {
     /** The export files of the conversion on show, written once and shared by the size row, drags and Save. */
     private volatile ExportFiles exportFiles;
 
+    /** File (Open…, and Exit off macOS) and Help (updates, and About off macOS). */
+    private JMenuBar menuBar() {
+        JMenuBar bar = new JMenuBar();
+        JMenu file = new JMenu("File");
+        JMenuItem open = new JMenuItem("Open…");
+        open.setAccelerator(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_O, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        open.addActionListener(e -> chooseFile());
+        file.add(open);
+        if (!System.getProperty("os.name", "").toLowerCase().contains("mac")) {
+            file.addSeparator();
+            JMenuItem exit = new JMenuItem("Exit");
+            exit.addActionListener(e -> dispatchEvent(new java.awt.event.WindowEvent(this, java.awt.event.WindowEvent.WINDOW_CLOSING)));
+            file.add(exit);
+        }
+        bar.add(file);
+        bar.add(UpdateUi.helpMenu(this));
+        return bar;
+    }
+
     /**
      * The window and Dock/taskbar icon when run from Gradle or the command-line launcher (the packaged apps
      * get theirs from jpackage).
@@ -208,6 +227,8 @@ public final class App extends JFrame {
         afSlices.addActionListener(e -> addAffinitySlices());
         // The .af export now carries the slices itself; the button stays for .af files made by the older script.
         if (Boolean.getBoolean("fw.afSlicesButton")) top.add(afSlices);
+
+        setJMenuBar(menuBar());
 
         center.add(dropHint(), "empty");
         center.add(resultPanel(), "result");
@@ -1844,6 +1865,7 @@ public final class App extends JFrame {
             List<Path> files = new ArrayList<>();
             for (String a : args) if (!a.startsWith("-")) files.add(new File(a).toPath());
             if (!files.isEmpty()) app.addFiles(files);
+            UpdateUi.startup(app);
         });
     }
 }

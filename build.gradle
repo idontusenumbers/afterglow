@@ -74,7 +74,8 @@ tasks.named('startScripts') {
 jar {
     archiveFileName = 'afterglow.jar'
     manifest {
-        attributes('Main-Class': 'net.obive.afterglow.Main')
+        // Read by the app to compare with the newest release (packaged apps also get it from jpackage).
+        attributes('Main-Class': 'net.obive.afterglow.Main', 'Implementation-Version': project.version.toString())
     }
 }
 

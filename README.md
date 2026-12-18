@@ -99,6 +99,15 @@ tar -xzf Afterglow-X.Y.Z-linux.tar.gz
 Unzip `afterglow-X.Y.Z.zip` and run `bin/afterglow` (`bin\afterglow.bat` on Windows). With no
 arguments it opens the window; with arguments it is the [command line](#command-line).
 
+### Updates
+
+The app checks GitHub for a new release once a day (turn this off under Help > Check for Updates
+Automatically, or check by hand with Help > Check for Updates…). When you choose Update and Restart, it
+downloads the package for your system, checks it against the release's `SHA256SUMS`, quits, swaps the new
+version in and opens it. If the new version doesn't start within two minutes, the previous one is put back.
+The app updates itself only where it can write to its own folder (not from the disk image, or from Program
+Files); otherwise, and for the Java zip, it opens the download page instead.
+
 ## Desktop app
 
 Drop a Fireworks PNG onto the window (or the Dock icon, or use Open…). It shows:
@@ -401,8 +410,9 @@ All code is under `src/main/java/net/obive/afterglow`, one package per job:
 | `net.obive.afterglow.af` | The direct Affinity `.af` writer and the slices tool (Gradle build only) |
 | `net.obive.afterglow.ai` | The native Illustrator `.ai` writer (Gradle build only) |
 | `net.obive.afterglow.ui` | The desktop app, PDF export and the quality scores (Gradle build only) |
+| `net.obive.afterglow.update` | The in-app updater: `Updater` (check, download, checksum, unpack), `Installation` (where the app lives), and the helper scripts `resources/net/obive/afterglow/update/swap.sh` and `swap.ps1` that swap the app once it has quit (Gradle build only) |
 
-`build.sh` builds the command-line jar without `af`, `ai` and `ui`, which need the Gradle dependencies.
+`build.sh` builds the command-line jar without `af`, `ai`, `ui` and `update`, which need the Gradle build.
 
 ## File formats
 
