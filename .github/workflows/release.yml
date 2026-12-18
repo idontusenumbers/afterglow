@@ -1,0 +1,159 @@
+# Builds, tests and releases Afterglow on every push to main.
+#
+# Version numbers: the first two parts come from `version` in gradle.properties (1.0.0 -> 1.0); the
+# last part counts up from the newest v1.0.* tag. With no tag yet for that line, the version in
+# gradle.properties is used as is. To start 1.1 or 2.0, change gradle.properties.
+#
+# Each release gets a vX.Y.Z tag on the pushed commit and a GitHub release whose notes list the
+# commits since the previous release, with:
+#   Afterglow-X.Y.Z-mac.dmg           macOS (Apple silicon), unsigned
+#   Afterglow-X.Y.Z-windows.zip       Windows app folder with Afterglow.exe
+#   Afterglow-X.Y.Z-linux.tar.gz      Linux app folder
+#   afterglow-X.Y.Z.zip               cross-platform start scripts + jars (needs Java 17+)
+# Each package bundles its own Java runtime.
+
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - 'TODO.md'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, in push order, so two pushes never pick the same version number.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - id: next
+        run: |
+          base=$(sed -nE 's/^version=([0-9]+\.[0-9]+\.[0-9]+)\s*$/\1/p' gradle.properties)
+          if [ -z "$base" ]; then echo "No version=X.Y.Z in gradle.properties"; exit 1; fi
+          line=${base%.*}
+          last=$(git tag --list "v${line}.*" | sed -nE "s/^v${line//./\\.}\.([0-9]+)$/\1/p" | sort -n | tail -1)
+          if [ -z "$last" ]; then version=$base; else version="${line}.$((last + 1))"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew test
+
+  package:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: macos-latest
+            task: packageMacDmg
+          - os: windows-latest
+            task: packageWindows
+          - os: ubuntu-latest
+            task: packageLinux distZip
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew ${{ matrix.task }} -Pversion=${{ env.VERSION }}
+        shell: bash
+      - name: Collect release files
+        shell: bash
+        run: |
+          mkdir dist
+          case "${{ runner.os }}" in
+            macOS)   cp "build/package/Afterglow-$VERSION.dmg" "dist/Afterglow-$VERSION-mac.dmg" ;;
+            Windows) (cd build/package && 7z a -tzip "../../dist/Afterglow-$VERSION-windows.zip" Afterglow) ;;
+            Linux)   tar -czf "dist/Afterglow-$VERSION-linux.tar.gz" -C build/package Afterglow
+                     cp "build/distributions/afterglow-$VERSION.zip" dist/ ;;
+          esac
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [version, test, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      # Notes: every commit since the previous release (its subject, and its body indented under it),
+      # then the downloads. Merge commits and the Co-Authored-By lines are left out.
+      - name: Write release notes
+        run: |
+          prev=$(git tag --list 'v*' --sort=-v:refname --merged "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          range=${prev:+$prev..}$GITHUB_SHA
+          {
+            if [ -n "$prev" ]; then echo "## Changes since $prev"; else echo "## Changes"; fi
+            echo
+            git log --no-merges --reverse --format='%x1e%s%n%b' "$range" | awk '
+              BEGIN { RS = "\x1e" }
+              NF {
+                n = split($0, l, "\n"); printf "- %s\n", l[1]
+                for (i = 2; i <= n; i++) if (l[i] != "" && l[i] !~ /^Co-Authored-By:/) printf "  %s\n", l[i]
+              }'
+            echo
+            echo "## Downloads"
+            echo
+            echo "| File | For |"
+            echo "|---|---|"
+            echo "| Afterglow-$VERSION-mac.dmg | macOS on Apple silicon (unsigned: right-click > Open the first time) |"
+            echo "| Afterglow-$VERSION-windows.zip | Windows: unzip and run Afterglow.exe |"
+            echo "| Afterglow-$VERSION-linux.tar.gz | Linux: unpack and run Afterglow/bin/Afterglow |"
+            echo "| afterglow-$VERSION.zip | Any OS with Java 17 or newer: bin/afterglow, also the command line |"
+            echo
+            echo "The app packages bundle their own Java runtime."
+            if [ -n "$prev" ]; then echo; echo "**Full changelog:** https://github.com/$GITHUB_REPOSITORY/compare/$prev...v$VERSION"; fi
+          } > notes.md
+          cat notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Tag and publish the release
+        run: |
+          gh release create "v$VERSION" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "Afterglow $VERSION" \
+            --notes-file notes.md

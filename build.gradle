@@ -16,7 +16,7 @@ plugins {
 }
 
 group = 'afterglow'
-version = '1.0.0'
+// version: set in gradle.properties. The release workflow passes -Pversion=X.Y.Z to stamp each build.
 
 ext.appName = 'Afterglow'
 
