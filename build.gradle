@@ -124,7 +124,9 @@ def registerPackage(String name, String type, String os, List<String> extra) {
                     '--main-class', 'net.obive.afterglow.ui.App',
                     '--java-options', '-Xmx2g',
                     // Bundled runtime: only the modules the app uses (from jdeps), which keeps it ~50 MB.
-                    '--add-modules', 'java.base,java.desktop,java.logging,java.xml,java.datatransfer',
+                    // jdk.crypto.ec: elliptic-curve TLS, without which HTTPS to GitHub (the updater) fails with
+                    // handshake_failure on Java 21 (jdeps can't see it: it is loaded as a security provider).
+                    '--add-modules', 'java.base,java.desktop,java.logging,java.xml,java.datatransfer,jdk.crypto.ec',
                     '--dest', dest.absolutePath]
         args.addAll(extra)
         commandLine args

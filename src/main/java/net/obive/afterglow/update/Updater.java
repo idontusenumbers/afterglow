@@ -81,8 +81,9 @@ public final class Updater {
         } catch (IllegalArgumentException e) {
             throw new IOException("GitHub sent release information Afterglow couldn't read: " + e.getMessage(), e);
         } catch (IOException e) {
-            if (c instanceof HttpURLConnection h) {
-                int code = h.getResponseCode();
+            if (c instanceof HttpURLConnection h && !(e instanceof javax.net.ssl.SSLException)) {
+                int code;
+                try { code = h.getResponseCode(); } catch (IOException again) { code = -1; }
                 if (code == 404) throw new IOException("No Afterglow release was found on GitHub.", e);
                 if (code == 403 || code == 429) throw new IOException("GitHub is limiting requests right now. Try again in an hour.", e);
             }
