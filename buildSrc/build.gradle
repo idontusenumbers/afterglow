@@ -1,4 +1,4 @@
-// Build logic written in Java: the featuresTsv task (GenerateFeaturesTsv).
+// Build logic written in Java: the featuresTsv and appIcons tasks, and the Mac launcher fix (MacLauncher).
 plugins {
     id 'java'
 }

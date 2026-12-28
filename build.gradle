@@ -146,10 +146,31 @@ registerPackage('packageMac', 'app-image', 'macOS',
         ['--icon', "${icons}/icon.icns", '--mac-package-identifier', 'app.afterglow',
          // Lists the app under Open With for PNGs (and accepts PNGs dropped on its Dock icon); never becomes the default.
          '--file-associations', "${pk}/fireworks-png.properties"])
-registerPackage('packageMacDmg', 'dmg', 'macOS',
-        ['--icon', "${icons}/icon.icns", '--mac-package-identifier', 'app.afterglow',
-         // Lists the app under Open With for PNGs (and accepts PNGs dropped on its Dock icon); never becomes the default.
-         '--file-associations', "${pk}/fireworks-png.properties"])
+// jpackage's stock Mac launcher has the same Mach-O UUID in every app built with the same JDK, and macOS's Local
+// Network privacy tells apps apart by that UUID, so other jpackage apps get mistaken for this one (and this one for
+// them). Give the launcher its own UUID and re-sign (buildSrc/.../MacLauncher.java).
+tasks.named('packageMac') {
+    def app = layout.buildDirectory.file("package/${appName}.app").get().asFile
+    def launcher = appName
+    doLast { net.obive.afterglow.build.MacLauncher.makeUnique(app, launcher, 'app.afterglow') }
+}
+// The .dmg is made from that patched app, rather than letting jpackage build a fresh one with the stock launcher.
+tasks.register('packageMacDmg', Exec) {
+    group = 'distribution'
+    description = 'Builds the dmg package with jpackage (macOS only)'
+    dependsOn 'packageMac'
+    onlyIf {
+        def ok = org.gradle.internal.os.OperatingSystem.current().isMacOsX()
+        if (!ok) logger.warn("packageMacDmg: jpackage can only build macOS packages on macOS; skipped.")
+        ok
+    }
+    def dest = layout.buildDirectory.dir('package').get().asFile
+    def dmg = new File(dest, "${appName}-${project.version}.dmg")
+    doFirst { dmg.delete() }   // jpackage refuses to overwrite it
+    commandLine jpackageExe(), '--type', 'dmg', '--app-image', new File(dest, "${appName}.app").absolutePath,
+            '--name', appName, '--app-version', project.version.toString(), '--vendor', 'Afterglow',
+            '--mac-package-identifier', 'app.afterglow', '--icon', "${icons}/icon.icns", '--dest', dest.absolutePath
+}
 registerPackage('packageWindows', 'app-image', 'Windows',
         ['--icon', "${icons}/icon.ico"])
 registerPackage('packageWindowsInstaller', 'exe', 'Windows',
